@@ -4,7 +4,7 @@ import { View, ActivityIndicator } from "react-native";
 import Colors from "@/constants/colors";
 
 export default function Index() {
-  const { user, isLoading } = useAuth();
+  const { user, providerProfile, isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -14,13 +14,11 @@ export default function Index() {
     );
   }
 
-  if (!user) {
-    return <Redirect href="/login" />;
+  if (!user) return <Redirect href="/login" />;
+  if (user.role === "admin") return <Redirect href="/(admin)" />;
+  if (user.role === "provider") {
+    if (!providerProfile?.isProfileComplete) return <Redirect href="/professional-setup" />;
+    return <Redirect href="/(provider)" />;
   }
-
-  if (user.role === "admin") {
-    return <Redirect href="/(admin)" />;
-  }
-
   return <Redirect href="/login" />;
 }
