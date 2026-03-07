@@ -103,9 +103,10 @@ export default function MoreScreen() {
 
         <Pressable
           style={({ pressed }) => [styles.logoutBtn, { opacity: pressed ? 0.8 : 1 }]}
-          onPress={() => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-            logout();
+          onPress={async () => {
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            await logout();
+            router.replace("/login");
           }}
         >
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />

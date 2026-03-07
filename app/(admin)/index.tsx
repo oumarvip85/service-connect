@@ -63,7 +63,7 @@ export default function DashboardScreen() {
               <Ionicons name="notifications-outline" size={22} color="#fff" />
               <View style={styles.badgeDot} />
             </Pressable>
-            <Pressable style={styles.headerBtn} onPress={logout}>
+            <Pressable style={styles.headerBtn} onPress={async () => { await logout(); router.replace("/login"); }}>
               <Ionicons name="log-out-outline" size={22} color={Colors.primary} />
             </Pressable>
           </View>
