@@ -7,6 +7,16 @@ import React from "react";
 import Colors from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 
+const HIDDEN_SCREENS = [
+  "more/providers",
+  "more/services",
+  "more/reviews",
+  "more/support",
+  "more/notifications",
+  "more/settings",
+  "more/tariffs",
+];
+
 function NativeTabLayout() {
   return (
     <NativeTabs>
@@ -115,6 +125,15 @@ function ClassicTabLayout() {
           ),
         }}
       />
+
+      {/* Masquer toutes les sous-routes de "more" de la barre de tabs */}
+      {HIDDEN_SCREENS.map((name) => (
+        <Tabs.Screen
+          key={name}
+          name={name}
+          options={{ href: null, headerShown: false }}
+        />
+      ))}
     </Tabs>
   );
 }
