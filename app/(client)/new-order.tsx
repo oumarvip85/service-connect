@@ -69,45 +69,69 @@ function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
 
 type PlaceSuggestion = { main: string; secondary: string };
 
-function parsePlaceResult(name: string, formattedAddress: string): PlaceSuggestion {
-  const parts = formattedAddress
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI" && p !== "Abidjan");
-  const main = name && name !== formattedAddress ? name : (parts[0] || "");
-  const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
-  return { main, secondary };
-}
-
-const ABIDJAN_CENTER = { lat: 5.3500, lng: -4.0000 };
+const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
+  Abidjan: { lat: 5.3500, lng: -4.0000 }, Yamoussoukro: { lat: 6.8200, lng: -5.2800 },
+  Bouaké: { lat: 7.6900, lng: -5.0300 }, Korhogo: { lat: 9.4600, lng: -5.6300 },
+  "San-Pédro": { lat: 4.7500, lng: -6.6400 }, Man: { lat: 7.4000, lng: -7.5500 },
+  Daloa: { lat: 6.8900, lng: -6.4500 }, Gagnoa: { lat: 6.1300, lng: -5.9500 },
+  Divo: { lat: 5.8400, lng: -5.3600 }, Abengourou: { lat: 6.7300, lng: -3.5000 },
+  Bondoukou: { lat: 8.0400, lng: -2.8000 }, Soubré: { lat: 5.7800, lng: -6.5900 },
+  Ferkessédougou: { lat: 9.5900, lng: -5.1900 }, "Grand-Bassam": { lat: 5.2000, lng: -3.7400 },
+  Anyama: { lat: 5.5000, lng: -4.0500 }, Bingerville: { lat: 5.3600, lng: -3.8800 },
+  Agboville: { lat: 5.9300, lng: -4.2200 }, Adzopé: { lat: 6.1000, lng: -3.8600 },
+  Aboisso: { lat: 5.4700, lng: -3.2000 }, Sassandra: { lat: 4.9500, lng: -6.0900 },
+  Odienné: { lat: 9.5000, lng: -7.5700 }, Séguéla: { lat: 7.9600, lng: -6.6700 },
+  Touba: { lat: 8.2800, lng: -7.6900 }, Duékoué: { lat: 6.7400, lng: -7.3500 },
+  Guiglo: { lat: 6.5400, lng: -7.5000 }, Danané: { lat: 7.2700, lng: -8.1500 },
+  Tabou: { lat: 4.4200, lng: -7.3700 }, Sinfra: { lat: 6.6100, lng: -6.0300 },
+  Bouaflé: { lat: 6.9900, lng: -5.7500 }, Issia: { lat: 6.4800, lng: -6.5800 },
+  Tiassalé: { lat: 5.8900, lng: -4.8300 }, Dimbokro: { lat: 6.6500, lng: -4.7000 },
+  Daoukro: { lat: 7.0700, lng: -3.9700 }, Bocanda: { lat: 7.0500, lng: -4.5100 },
+  Bongouanou: { lat: 6.6400, lng: -4.2100 }, Tanda: { lat: 7.8000, lng: -3.1700 },
+  Vavoua: { lat: 7.3800, lng: -6.4700 }, Zuénoula: { lat: 7.4000, lng: -6.0500 },
+  Lakota: { lat: 5.8500, lng: -5.6800 }, Méagui: { lat: 5.3100, lng: -6.9700 },
+  Logoualé: { lat: 7.1300, lng: -7.8900 },
+};
 
 async function fetchGoogleSuggestions(
   text: string,
   key: string,
   city = "Abidjan"
 ): Promise<PlaceSuggestion[]> {
-  const params = new URLSearchParams({
-    query: `${text} ${city} Côte d'Ivoire`,
-    location: `${ABIDJAN_CENTER.lat},${ABIDJAN_CENTER.lng}`,
-    radius: "50000",
-    key,
-    language: "fr",
-    region: "ci",
-  });
-  const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
-  const data = await res.json() as {
-    status: string;
-    results?: Array<{ name: string; formatted_address: string }>;
+  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
+
+  const makeCall = async (types?: string) => {
+    const p = new URLSearchParams({
+      input: text,
+      components: "country:ci",
+      location: `${center.lat},${center.lng}`,
+      radius: "30000",
+      language: "fr",
+      key,
+    });
+    if (types) p.set("types", types);
+    const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${p}`);
+    const data = await res.json() as {
+      status: string;
+      predictions?: Array<{
+        description: string;
+        structured_formatting: { main_text: string; secondary_text: string };
+      }>;
+    };
+    return data.status === "OK" ? (data.predictions ?? []) : [];
   };
-  if (data.status !== "OK" || !data.results) return [];
+
+  const [general, addresses] = await Promise.all([makeCall(), makeCall("address")]);
 
   const seen = new Set<string>();
   const suggestions: PlaceSuggestion[] = [];
-  for (const r of data.results) {
-    if (!seen.has(r.formatted_address) && r.formatted_address) {
-      seen.add(r.formatted_address);
-      const s = parsePlaceResult(r.name, r.formatted_address);
-      if (s.main) suggestions.push(s);
+  for (const p of [...general, ...addresses]) {
+    if (!seen.has(p.description)) {
+      seen.add(p.description);
+      const main = p.structured_formatting.main_text;
+      const raw = p.structured_formatting.secondary_text || "";
+      const secondary = raw.replace(/,?\s*Côte d'Ivoire$/i, "").replace(/,?\s*CI$/i, "").trim();
+      if (main) suggestions.push({ main, secondary });
     }
   }
   return suggestions.slice(0, 12);
