@@ -93,87 +93,86 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Logoualé: { lat: 7.1300, lng: -7.8900 },
 };
 
-type AutocompletePrediction = {
-  description: string;
-  structured_formatting?: { main_text: string; secondary_text: string };
+const CI_BBOX = "-8.6026,4.3616,-2.4975,10.7411";
+
+type PhotonFeature = {
+  properties: {
+    name?: string;
+    street?: string;
+    housenumber?: string;
+    district?: string;
+    city?: string;
+    state?: string;
+    county?: string;
+    osm_key?: string;
+    osm_value?: string;
+  };
 };
 
-function cleanSecondary(raw: string): string {
-  return raw.replace(/,?\s*Côte d'Ivoire\s*/gi, "").replace(/,?\s*\bCI\b/g, "").trim().replace(/,\s*$/, "");
+function parsePhotonFeature(f: PhotonFeature): PlaceSuggestion | null {
+  const p = f.properties;
+  const main = p.name || (p.housenumber ? `${p.housenumber} ${p.street}` : p.street) || "";
+  if (!main) return null;
+  const parts: string[] = [];
+  if (p.street && p.name && p.name !== p.street) parts.push(p.street);
+  if (p.district) parts.push(p.district);
+  const locality = p.city || p.state;
+  if (locality && locality !== p.district && locality !== "Côte d'Ivoire") parts.push(locality);
+  const secondary = parts.join(", ");
+  return { main, secondary };
 }
 
-function parsePrediction(pred: AutocompletePrediction): PlaceSuggestion | null {
-  if (pred.structured_formatting) {
-    const main = pred.structured_formatting.main_text.trim();
-    const secondary = cleanSecondary(pred.structured_formatting.secondary_text || "");
-    return main ? { main, secondary } : null;
-  }
-  const parts = pred.description.split(",").map((s) => s.trim()).filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
-  const main = parts[0] || "";
-  const secondary = parts.slice(1).join(", ");
-  return main ? { main, secondary } : null;
-}
-
-async function fetchGoogleSuggestions(
-  text: string,
-  key: string,
-  city = "Abidjan"
-): Promise<PlaceSuggestion[]> {
+async function fetchAddressSuggestionsPhoton(text: string, city: string): Promise<PlaceSuggestion[]> {
   const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
-  const location = `${center.lat},${center.lng}`;
-
-  const autocomplete = async (types?: string): Promise<AutocompletePrediction[]> => {
-    const p = new URLSearchParams({ input: text, components: "country:ci", location, radius: "40000", language: "fr", key });
-    if (types) p.set("types", types);
-    const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${p}`);
-    const data = await res.json() as { status: string; predictions?: AutocompletePrediction[] };
-    return data.status === "OK" ? (data.predictions ?? []) : [];
-  };
-
-  const queryAutocomplete = async (): Promise<AutocompletePrediction[]> => {
-    const p = new URLSearchParams({ input: text, location, radius: "40000", language: "fr", key });
-    const res = await fetch(`https://maps.googleapis.com/maps/api/place/queryautocomplete/json?${p}`);
-    const data = await res.json() as { status: string; predictions?: Array<{ description: string }> };
-    return data.status === "OK" ? (data.predictions ?? []) : [];
-  };
-
-  const geocode = async (): Promise<PlaceSuggestion[]> => {
-    const p = new URLSearchParams({ address: `${text}, ${city}, Côte d'Ivoire`, components: "country:CI", language: "fr", key });
-    const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${p}`);
-    const data = await res.json() as {
-      status: string;
-      results?: Array<{ formatted_address: string; geometry: { location: { lat: number; lng: number } } }>;
-    };
-    if (data.status !== "OK" || !data.results) return [];
-    return data.results.slice(0, 5).map((r) => {
-      const parts = r.formatted_address.split(",").map((s) => s.trim()).filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
-      return { main: parts[0] || r.formatted_address, secondary: parts.slice(1).join(", ") };
-    }).filter((s) => s.main);
-  };
-
-  const [general, addressType, queries] = await Promise.all([
-    autocomplete(),
-    autocomplete("address"),
-    queryAutocomplete(),
-  ]);
+  const p = new URLSearchParams({
+    q: text,
+    lang: "fr",
+    limit: "15",
+    lat: String(center.lat),
+    lon: String(center.lng),
+    bbox: CI_BBOX,
+  });
+  const res = await fetch(`https://photon.komoot.io/api/?${p}`, { headers: { "User-Agent": "AlloService/1.0" } });
+  const data = await res.json() as { features?: PhotonFeature[] };
+  const features = data.features ?? [];
 
   const seen = new Set<string>();
   const suggestions: PlaceSuggestion[] = [];
-
-  for (const pred of [...general, ...addressType, ...queries]) {
-    if (!seen.has(pred.description)) {
-      seen.add(pred.description);
-      const s = parsePrediction(pred);
-      if (s) suggestions.push(s);
+  for (const f of features) {
+    const s = parsePhotonFeature(f);
+    if (s && !seen.has(s.main + s.secondary)) {
+      seen.add(s.main + s.secondary);
+      suggestions.push(s);
     }
   }
-
-  if (suggestions.length === 0) {
-    const geoResults = await geocode();
-    suggestions.push(...geoResults);
-  }
-
   return suggestions.slice(0, 12);
+}
+
+async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
+  const queries = [
+    `${text}, ${city}, Côte d'Ivoire`,
+    `${text}, Côte d'Ivoire`,
+  ];
+  const seen = new Set<string>();
+  const results: PlaceSuggestion[] = [];
+  for (const q of queries) {
+    if (results.length >= 8) break;
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=10&countrycodes=ci&accept-language=fr`,
+      { headers: { "User-Agent": "AlloService/1.0" } }
+    );
+    const data = await res.json() as Array<{ display_name: string }>;
+    for (const item of data ?? []) {
+      const parts = item.display_name.split(", ").filter((s) => s && s !== "Côte d'Ivoire" && s !== "CI");
+      const main = parts[0] ?? "";
+      const secondary = parts.slice(1, 4).join(", ");
+      if (main && !seen.has(item.display_name)) {
+        seen.add(item.display_name);
+        results.push({ main, secondary });
+      }
+    }
+  }
+  return results;
 }
 
 export default function NewOrder() {
@@ -304,41 +303,15 @@ export default function NewOrder() {
     setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
-
         const city = selectedZone || "Abidjan";
-
-        if (key && Platform.OS !== "web") {
-          try {
-            const googleResults = await fetchGoogleSuggestions(text, key, city);
-            if (googleResults.length > 0) {
-              setAddressSuggestions(googleResults);
-              setLoadingSuggestions(false);
-              return;
-            }
-          } catch {}
+        const photon = await fetchAddressSuggestionsPhoton(text, city);
+        if (photon.length > 0) {
+          setAddressSuggestions(photon);
+          setLoadingSuggestions(false);
+          return;
         }
-
-        const q = `${text}, ${city}, Côte d'Ivoire`;
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=12&countrycodes=ci&accept-language=fr`,
-          { headers: { "User-Agent": "AlloService/1.0" } }
-        );
-        const data = await res.json() as Array<{ display_name: string }>;
-        if (Array.isArray(data) && data.length > 0) {
-          const seen = new Set<string>();
-          const results: Array<{ main: string; secondary: string }> = [];
-          for (const item of data) {
-            const parts = item.display_name.split(", ").filter((p) => p && p !== "Côte d'Ivoire" && p !== "Abidjan");
-            const main = parts[0] ?? "";
-            const secondary = parts.slice(1, 4).join(", ");
-            const dedupKey = item.display_name;
-            if (!seen.has(dedupKey) && main) { seen.add(dedupKey); results.push({ main, secondary }); }
-          }
-          setAddressSuggestions(results);
-        } else {
-          setAddressSuggestions([]);
-        }
+        const nominatim = await fetchAddressSuggestionsNominatim(text, city);
+        setAddressSuggestions(nominatim);
       } catch {
         setAddressSuggestions([]);
       } finally {
