@@ -60,14 +60,6 @@ function buildCalendarDays(month: number, year: number) {
 
 function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
 
-const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
-  Cocody: { lat: 5.3500, lng: -3.9833 }, Plateau: { lat: 5.3167, lng: -4.0333 },
-  Yopougon: { lat: 5.3667, lng: -4.1000 }, Adjamé: { lat: 5.3667, lng: -4.0333 },
-  Abobo: { lat: 5.4333, lng: -4.0167 }, Marcory: { lat: 5.2833, lng: -4.0167 },
-  Treichville: { lat: 5.2833, lng: -4.0000 }, Koumassi: { lat: 5.2833, lng: -3.9667 },
-  "Port-Bouet": { lat: 5.2500, lng: -3.9167 }, Bingerville: { lat: 5.3667, lng: -3.8833 },
-};
-
 type PlaceSuggestion = { main: string; secondary: string };
 
 function parsePlaceResult(name: string, formattedAddress: string): PlaceSuggestion {
@@ -80,40 +72,30 @@ function parsePlaceResult(name: string, formattedAddress: string): PlaceSuggesti
   return { main, secondary };
 }
 
+const ABIDJAN_CENTER = { lat: 5.3500, lng: -4.0000 };
+
 async function fetchGoogleSuggestions(
   text: string,
-  zone: string,
-  center: { lat: number; lng: number },
   key: string
 ): Promise<PlaceSuggestion[]> {
-  const makeQuery = async (query: string) => {
-    const params = new URLSearchParams({
-      query,
-      location: `${center.lat},${center.lng}`,
-      radius: "15000",
-      key,
-      language: "fr",
-      region: "ci",
-    });
-    const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
-    const data = await res.json() as {
-      status: string;
-      results?: Array<{ name: string; formatted_address: string }>;
-    };
-    return data.status === "OK" ? (data.results ?? []) : [];
+  const params = new URLSearchParams({
+    query: `${text} Abidjan Côte d'Ivoire`,
+    location: `${ABIDJAN_CENTER.lat},${ABIDJAN_CENTER.lng}`,
+    radius: "25000",
+    key,
+    language: "fr",
+    region: "ci",
+  });
+  const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
+  const data = await res.json() as {
+    status: string;
+    results?: Array<{ name: string; formatted_address: string }>;
   };
-
-  const broadQuery = `${text} Abidjan Côte d'Ivoire`;
-  const zoneQuery = zone ? `${text} ${zone} Abidjan` : broadQuery;
-
-  const [zoneResults, broadResults] = await Promise.all([
-    makeQuery(zoneQuery),
-    zoneQuery !== broadQuery ? makeQuery(broadQuery) : Promise.resolve([]),
-  ]);
+  if (data.status !== "OK" || !data.results) return [];
 
   const seen = new Set<string>();
   const suggestions: PlaceSuggestion[] = [];
-  for (const r of [...zoneResults, ...broadResults]) {
+  for (const r of data.results) {
     if (!seen.has(r.formatted_address) && r.formatted_address) {
       seen.add(r.formatted_address);
       const s = parsePlaceResult(r.name, r.formatted_address);
@@ -243,18 +225,17 @@ export default function NewOrder() {
     }
   }, [step]);
 
-  const fetchAddressSuggestions = (text: string, zone: string) => {
+  const fetchAddressSuggestions = (text: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (text.length < 2) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
     setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
         const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
-        const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
 
         if (key && Platform.OS !== "web") {
           try {
-            const googleResults = await fetchGoogleSuggestions(text, zone, center, key);
+            const googleResults = await fetchGoogleSuggestions(text, key);
             if (googleResults.length > 0) {
               setAddressSuggestions(googleResults);
               setLoadingSuggestions(false);
@@ -263,7 +244,7 @@ export default function NewOrder() {
           } catch {}
         }
 
-        const q = zone ? `${text}, ${zone}, Abidjan, Côte d'Ivoire` : `${text}, Abidjan, Côte d'Ivoire`;
+        const q = `${text}, Abidjan, Côte d'Ivoire`;
         const res = await fetch(
           `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=12&countrycodes=ci&accept-language=fr`,
           { headers: { "User-Agent": "AlloService/1.0" } }
@@ -293,7 +274,7 @@ export default function NewOrder() {
 
   const handleAddressChange = (text: string) => {
     setAddress(text);
-    fetchAddressSuggestions(text, selectedZone);
+    fetchAddressSuggestions(text);
   };
 
   const selectAddress = (suggestion: { main: string; secondary: string }) => {
@@ -518,7 +499,7 @@ export default function NewOrder() {
                   <View style={styles.suggestionLoading}>
                     <ActivityIndicator size="small" color={Colors.primary} />
                     <Text style={styles.suggestionLoadingText}>
-                      Recherche{selectedZone ? ` à ${selectedZone}` : ""}...
+                      Recherche à Abidjan...
                     </Text>
                   </View>
                 ) : (
@@ -527,7 +508,7 @@ export default function NewOrder() {
                       <View style={styles.suggestionHeaderRow}>
                         <Ionicons name="search" size={12} color="#9CA3AF" />
                         <Text style={styles.suggestionHeader}>
-                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone || "Abidjan"}
+                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — Abidjan
                         </Text>
                       </View>
                     )}
@@ -583,10 +564,7 @@ export default function NewOrder() {
                 <TouchableOpacity
                   key={z}
                   style={[styles.zoneChip, selectedZone === z && styles.zoneChipActive]}
-                  onPress={() => {
-                    setSelectedZone(z);
-                    if (address.length >= 3) fetchAddressSuggestions(address, z);
-                  }}
+                  onPress={() => setSelectedZone(z)}
                 >
                   <Text style={[styles.zoneText, selectedZone === z && styles.zoneTextActive]}>{z}</Text>
                 </TouchableOpacity>
