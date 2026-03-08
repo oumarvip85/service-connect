@@ -52,6 +52,8 @@ export interface ProviderProfile {
   professionalCertificate?: string;
   serviceType: string;
   serviceLocation: string;
+  serviceZones?: string[];
+  serviceZoneCoords?: { latitude: number; longitude: number };
   serviceCategory: string;
   yearsExperience: string;
   description: string;

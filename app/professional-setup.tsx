@@ -15,20 +15,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth, ProviderService } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 import { SERVICE_CATEGORIES, getServicesByCategory } from "@/constants/services-data";
 import { addServiceRequest } from "@/lib/custom-services";
+import { ZONES, ZONE_COORDS, getNearestZone } from "@/constants/zones";
 
 const EXPERIENCE_OPTIONS = [
   "Moins d'1 an", "1-2 ans", "3-5 ans", "5-10 ans", "Plus de 10 ans",
-];
-
-const ZONES = [
-  "Cocody", "Plateau", "Yopougon", "Adjamé", "Abobo",
-  "Marcory", "Treichville", "Port-Bouët", "Attécoubé",
-  "Koumassi", "Bingerville", "Grand-Bassam", "Toute la ville",
 ];
 
 export default function ProfessionalSetupScreen() {
@@ -51,14 +47,49 @@ export default function ProfessionalSetupScreen() {
   const [showCategoryDrop, setShowCategoryDrop] = useState(false);
   const [addServiceOpen, setAddServiceOpen] = useState(true);
 
-  const [serviceLocation, setServiceLocation] = useState("");
+  const [selectedZones, setSelectedZones] = useState<string[]>([]);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [yearsExperience, setYearsExperience] = useState("");
   const [description, setDescription] = useState("");
 
-  const [showZones, setShowZones] = useState(false);
   const [showExperience, setShowExperience] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const toggleZone = (zone: string) => {
+    if (zone === "Toute la ville") {
+      setSelectedZones(["Toute la ville"]);
+      return;
+    }
+    setSelectedZones((prev) => {
+      const without = prev.filter((z) => z !== "Toute la ville");
+      return without.includes(zone) ? without.filter((z) => z !== zone) : [...without, zone];
+    });
+  };
+
+  const handleDetectGPS = async () => {
+    setGpsLoading(true);
+    try {
+      if (Platform.OS === "web") {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const nearest = getNearestZone(pos.coords.latitude, pos.coords.longitude);
+            setSelectedZones((prev) => prev.includes(nearest) ? prev : [...prev.filter((z) => z !== "Toute la ville"), nearest]);
+            setGpsLoading(false);
+          },
+          () => { setGpsLoading(false); },
+          { timeout: 8000 }
+        );
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted") { setGpsLoading(false); return; }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        const nearest = getNearestZone(loc.coords.latitude, loc.coords.longitude);
+        setSelectedZones((prev) => prev.includes(nearest) ? prev : [...prev.filter((z) => z !== "Toute la ville"), nearest]);
+        setGpsLoading(false);
+      }
+    } catch { setGpsLoading(false); }
+  };
 
   const selectedCategory = SERVICE_CATEGORIES.find((c) => c.id === pickCategoryId);
   const categoryServices = pickCategoryId ? getServicesByCategory(pickCategoryId) : [];
@@ -145,8 +176,8 @@ export default function ProfessionalSetupScreen() {
   };
 
   const handleSave = async () => {
-    if (!serviceLocation || !yearsExperience) {
-      setError("Veuillez choisir votre zone et vos années d'expérience.");
+    if (selectedZones.length === 0 || !yearsExperience) {
+      setError("Veuillez choisir au moins une zone et vos années d'expérience.");
       return;
     }
     if (addedServices.length === 0) {
@@ -173,12 +204,15 @@ export default function ProfessionalSetupScreen() {
     }
 
     const firstService = addedServices[0];
+    const primaryZone = selectedZones[0];
     await updateProviderProfile({
       idCardPhoto,
       selfieWithId,
       professionalCertificate: certificate,
       serviceType: firstService.serviceName,
-      serviceLocation,
+      serviceLocation: primaryZone,
+      serviceZones: selectedZones,
+      serviceZoneCoords: ZONE_COORDS[primaryZone],
       serviceCategory: firstService.categoryId,
       yearsExperience,
       description: description.trim(),
@@ -306,7 +340,7 @@ export default function ProfessionalSetupScreen() {
                 <Text style={styles.inputLabel}>Catégorie</Text>
                 <Pressable
                   style={styles.inputWrapper}
-                  onPress={() => { setShowCategoryDrop(!showCategoryDrop); setShowZones(false); setShowExperience(false); }}
+                  onPress={() => { setShowCategoryDrop(!showCategoryDrop); setShowExperience(false); }}
                 >
                   {selectedCategory ? (
                     <View style={[styles.catDot, { backgroundColor: selectedCategory.color + "25" }]}>
@@ -446,38 +480,50 @@ export default function ProfessionalSetupScreen() {
           <Text style={styles.cardTitle}>Zone & Expérience</Text>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Zone de service *</Text>
-            <Pressable
-              style={styles.inputWrapper}
-              onPress={() => { setShowZones(!showZones); setShowCategoryDrop(false); setShowExperience(false); }}
-            >
-              <Ionicons name="location-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
-              <Text style={[styles.inputText, !serviceLocation && { color: Colors.light.textTertiary }]}>
-                {serviceLocation || "Choisir une zone..."}
-              </Text>
-              <Ionicons name={showZones ? "chevron-up" : "chevron-down"} size={18} color={Colors.light.textTertiary} />
-            </Pressable>
-            {showZones && (
-              <View style={styles.dropdown}>
-                {ZONES.map((z) => (
-                  <Pressable
-                    key={z}
-                    style={[styles.dropdownItem, z === serviceLocation && styles.dropdownItemActive]}
-                    onPress={() => { setServiceLocation(z); setShowZones(false); }}
-                  >
-                    <Text style={[styles.dropdownText, z === serviceLocation && { color: Colors.primary }]}>{z}</Text>
-                    {z === serviceLocation && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
-                  </Pressable>
+            <View style={styles.zoneLabelRow}>
+              <Text style={styles.inputLabel}>Zones de service * <Text style={styles.zoneSub}>(sélection multiple)</Text></Text>
+              <Pressable style={styles.gpsBtn} onPress={handleDetectGPS} disabled={gpsLoading}>
+                {gpsLoading
+                  ? <ActivityIndicator size="small" color={Colors.primary} />
+                  : <><Ionicons name="navigate" size={14} color={Colors.primary} /><Text style={styles.gpsBtnText}>Ma position</Text></>
+                }
+              </Pressable>
+            </View>
+            {selectedZones.length > 0 && (
+              <View style={styles.selectedZonesRow}>
+                {selectedZones.map((z) => (
+                  <View key={z} style={styles.selectedZoneChip}>
+                    <Ionicons name="location" size={12} color={Colors.primary} />
+                    <Text style={styles.selectedZoneChipText}>{z}</Text>
+                    <Pressable onPress={() => toggleZone(z)}>
+                      <Ionicons name="close-circle" size={14} color={Colors.primary} />
+                    </Pressable>
+                  </View>
                 ))}
               </View>
             )}
+            <View style={styles.zoneChipsGrid}>
+              {ZONES.map((z) => {
+                const active = selectedZones.includes(z);
+                return (
+                  <Pressable
+                    key={z}
+                    style={[styles.zoneChip, active && styles.zoneChipActive]}
+                    onPress={() => { toggleZone(z); setShowCategoryDrop(false); setShowExperience(false); }}
+                  >
+                    <Ionicons name={active ? "checkmark-circle" : "location-outline"} size={14} color={active ? "#fff" : Colors.light.textSecondary} />
+                    <Text style={[styles.zoneChipText, active && styles.zoneChipTextActive]}>{z}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
 
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Années d'expérience *</Text>
             <Pressable
               style={styles.inputWrapper}
-              onPress={() => { setShowExperience(!showExperience); setShowCategoryDrop(false); setShowZones(false); }}
+              onPress={() => { setShowExperience(!showExperience); setShowCategoryDrop(false); }}
             >
               <Ionicons name="briefcase-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
               <Text style={[styles.inputText, !yearsExperience && { color: Colors.light.textTertiary }]}>
@@ -613,6 +659,18 @@ const styles = StyleSheet.create({
   customBoxInfo: { flex: 1, fontSize: 12, color: Colors.warning, fontFamily: "Inter_400Regular", lineHeight: 17 },
   confirmBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 12 },
   confirmBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
+  zoneLabelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  zoneSub: { fontSize: 10, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary, textTransform: "none" },
+  gpsBtn: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: Colors.primary + "15", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
+  gpsBtnText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  selectedZonesRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  selectedZoneChip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.primary + "15", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 },
+  selectedZoneChipText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  zoneChipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  zoneChip: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1.5, borderColor: Colors.light.border, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#fff" },
+  zoneChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  zoneChipText: { fontSize: 13, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
+  zoneChipTextActive: { color: "#fff", fontFamily: "Inter_600SemiBold" },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: Colors.error + "10", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: Colors.error + "30" },
   errorText: { flex: 1, fontSize: 13, color: Colors.error, fontFamily: "Inter_400Regular" },
   saveBtn: { borderRadius: 14, overflow: "hidden" },

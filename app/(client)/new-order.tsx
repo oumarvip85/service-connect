@@ -14,6 +14,7 @@ import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
 import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
 import { SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
+import { ZONES as ALL_ZONES, ZONE_COORDS as ZONE_COORDS_SHARED, zoneDistancePx } from "@/constants/zones";
 
 interface ProviderCard {
   id: string;
@@ -35,24 +36,11 @@ const DAY_LABELS: Record<DayKey, string> = {
 
 const GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
 
-const ZONE_COORDS: Record<string, { latitude: number; longitude: number }> = {
-  Cocody: { latitude: 5.3500, longitude: -3.9833 },
-  Plateau: { latitude: 5.3167, longitude: -4.0333 },
-  Yopougon: { latitude: 5.3667, longitude: -4.1000 },
-  Adjamé: { latitude: 5.3667, longitude: -4.0333 },
-  Abobo: { latitude: 5.4333, longitude: -4.0167 },
-  Marcory: { latitude: 5.2833, longitude: -4.0167 },
-  Treichville: { latitude: 5.2833, longitude: -4.0000 },
-  Koumassi: { latitude: 5.2833, longitude: -3.9667 },
-  "Port-Bouet": { latitude: 5.2500, longitude: -3.9167 },
-  Bingerville: { latitude: 5.3667, longitude: -3.8833 },
-};
+const ZONE_COORDS = ZONE_COORDS_SHARED;
+const ZONES = ALL_ZONES.filter((z) => z !== "Toute la ville");
 
 const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const DAYS_FR = ["L", "M", "M", "J", "V", "S", "D"];
-
-
-const ZONES = ["Cocody", "Plateau", "Yopougon", "Adjamé", "Abobo", "Marcory", "Treichville", "Koumassi", "Port-Bouet", "Bingerville"];
 
 const PAYMENT_MODES = [
   { id: "wave", label: "Wave CI", icon: "phone-portrait" },
@@ -105,12 +93,27 @@ export default function NewOrder() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getZoneDistance = (zone1: string, zone2: string): number => {
-    const c1 = ZONE_COORDS[zone1];
-    const c2 = ZONE_COORDS[zone2];
-    if (!c1 || !c2) return 999;
-    const dlat = c1.latitude - c2.latitude;
-    const dlon = c1.longitude - c2.longitude;
-    return Math.sqrt(dlat * dlat + dlon * dlon);
+    return zoneDistancePx(zone1, zone2);
+  };
+
+  const getProviderMinDistance = (pp: any): number => {
+    const zones: string[] = pp.serviceZones && pp.serviceZones.length > 0
+      ? pp.serviceZones
+      : [pp.serviceLocation ?? ""];
+    return Math.min(...zones.map((z: string) => getZoneDistance(selectedZone, z)));
+  };
+
+  const getProviderPrimaryZone = (pp: any): string => {
+    const zones: string[] = pp.serviceZones && pp.serviceZones.length > 0
+      ? pp.serviceZones
+      : [pp.serviceLocation ?? ""];
+    let best = zones[0];
+    let bestDist = getZoneDistance(selectedZone, zones[0]);
+    for (const z of zones.slice(1)) {
+      const d = getZoneDistance(selectedZone, z);
+      if (d < bestDist) { bestDist = d; best = z; }
+    }
+    return best;
   };
 
   const getProximityInfo = (dist: number): { label: string; color: string } => {
@@ -146,14 +149,15 @@ export default function NewOrder() {
               .map((s: any) => s.serviceName) ??
             (pp.serviceType ? [pp.serviceType] : ["Service général"]);
 
-          const zone: string = pp.serviceLocation ?? u.city ?? "Abidjan";
-          const dist = getZoneDistance(selectedZone, zone);
+          const primaryZone = getProviderPrimaryZone(pp);
+          const dist = getProviderMinDistance(pp);
           const { label, color } = getProximityInfo(dist);
+          const allZones: string[] = pp.serviceZones && pp.serviceZones.length > 0 ? pp.serviceZones : [pp.serviceLocation ?? ""];
 
           cards.push({
             id: u.id,
             name: `${u.firstName} ${u.lastName}`,
-            zone,
+            zone: allZones.length > 1 ? allZones.join(", ") : primaryZone,
             zoneDistance: dist,
             proximityLabel: label,
             proximityColor: color,

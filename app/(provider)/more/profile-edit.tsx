@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image, Alert,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image, Alert, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,20 +8,16 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 import { useAuth, ProviderService } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 import { SERVICE_CATEGORIES, getServicesByCategory } from "@/constants/services-data";
 import { addServiceRequest } from "@/lib/custom-services";
+import { ZONES, ZONE_COORDS, getNearestZone } from "@/constants/zones";
 
 const SKILLS_LIST = [
   "Urgences 24h/7j", "Devis gratuit", "Certifié", "Expérimenté",
   "Ponctuel", "Propre", "Matériel fourni", "Garantie",
-];
-
-const ZONES = [
-  "Cocody", "Plateau", "Yopougon", "Adjamé", "Abobo",
-  "Marcory", "Treichville", "Port-Bouët", "Attécoubé",
-  "Koumassi", "Bingerville", "Grand-Bassam", "Toute la ville",
 ];
 
 export default function ProfileEditScreen() {
@@ -35,10 +31,46 @@ export default function ProfileEditScreen() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [address, setAddress] = useState(user?.address || "");
   const [description, setDescription] = useState(providerProfile?.description || "");
-  const [selectedZone, setSelectedZone] = useState(providerProfile?.serviceLocation || "");
+  const [selectedZones, setSelectedZones] = useState<string[]>(() => {
+    if (providerProfile?.serviceZones && providerProfile.serviceZones.length > 0) return providerProfile.serviceZones;
+    if (providerProfile?.serviceLocation) return [providerProfile.serviceLocation];
+    return [];
+  });
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [selectedSkills, setSelectedSkills] = useState<string[]>(providerProfile?.skills || []);
-  const [showZones, setShowZones] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const toggleZone = (zone: string) => {
+    if (zone === "Toute la ville") { setSelectedZones(["Toute la ville"]); return; }
+    setSelectedZones((prev) => {
+      const without = prev.filter((z) => z !== "Toute la ville");
+      return without.includes(zone) ? without.filter((z) => z !== zone) : [...without, zone];
+    });
+  };
+
+  const handleDetectGPS = async () => {
+    setGpsLoading(true);
+    try {
+      if (Platform.OS === "web") {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const nearest = getNearestZone(pos.coords.latitude, pos.coords.longitude);
+            setSelectedZones((prev) => prev.includes(nearest) ? prev : [...prev.filter((z) => z !== "Toute la ville"), nearest]);
+            setGpsLoading(false);
+          },
+          () => { setGpsLoading(false); },
+          { timeout: 8000 }
+        );
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted") { setGpsLoading(false); return; }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        const nearest = getNearestZone(loc.coords.latitude, loc.coords.longitude);
+        setSelectedZones((prev) => prev.includes(nearest) ? prev : [...prev.filter((z) => z !== "Toute la ville"), nearest]);
+        setGpsLoading(false);
+      }
+    } catch { setGpsLoading(false); }
+  };
   const [activeTab, setActiveTab] = useState<"personal" | "professional" | "documents">("personal");
 
   const [idCardPhoto, setIdCardPhoto] = useState(providerProfile?.idCardPhoto);
@@ -179,9 +211,12 @@ export default function ProfileEditScreen() {
     await updateUserProfile({ firstName, lastName, phone, address, profilePhoto: photo });
 
     const firstService = services[0];
+    const primaryZone = selectedZones[0] ?? providerProfile?.serviceLocation ?? "";
     await updateProviderProfile({
       description,
-      serviceLocation: selectedZone,
+      serviceLocation: primaryZone,
+      serviceZones: selectedZones,
+      serviceZoneCoords: ZONE_COORDS[primaryZone],
       skills: selectedSkills,
       idCardPhoto,
       selfieWithId,
@@ -324,7 +359,7 @@ export default function ProfileEditScreen() {
                     <Text style={styles.inputLabel}>Catégorie</Text>
                     <Pressable
                       style={styles.inputWrapper}
-                      onPress={() => { setShowCategoryDrop(!showCategoryDrop); setShowZones(false); }}
+                      onPress={() => { setShowCategoryDrop(!showCategoryDrop); }}
                     >
                       {selectedPickCategory ? (
                         <View style={[styles.catDot, { backgroundColor: selectedPickCategory.color + "25" }]}>
@@ -468,23 +503,46 @@ export default function ProfileEditScreen() {
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Zone de service</Text>
-              <Pressable style={styles.inputWrapper} onPress={() => setShowZones(!showZones)}>
-                <Text style={[styles.inputField, !selectedZone && { color: Colors.light.textTertiary }]}>
-                  {selectedZone || "Choisir une zone..."}
-                </Text>
-                <Ionicons name={showZones ? "chevron-up" : "chevron-down"} size={18} color={Colors.light.textTertiary} />
-              </Pressable>
-              {showZones && (
-                <View style={styles.dropdown}>
-                  {ZONES.map((z) => (
-                    <Pressable key={z} style={[styles.dropdownItem, z === selectedZone && styles.dropdownItemActive]} onPress={() => { setSelectedZone(z); setShowZones(false); }}>
-                      <Text style={[styles.dropdownText, z === selectedZone && { color: Colors.primary }]}>{z}</Text>
-                      {z === selectedZone && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
-                    </Pressable>
+              <View style={styles.cardZoneHeader}>
+                <View>
+                  <Text style={styles.cardTitle}>Zones de service</Text>
+                  <Text style={styles.cardSub}>Sélection multiple possible</Text>
+                </View>
+                <Pressable style={styles.gpsBtn} onPress={handleDetectGPS} disabled={gpsLoading}>
+                  {gpsLoading
+                    ? <ActivityIndicator size="small" color={Colors.primary} />
+                    : <><Ionicons name="navigate" size={14} color={Colors.primary} /><Text style={styles.gpsBtnText}>Ma position</Text></>
+                  }
+                </Pressable>
+              </View>
+              {selectedZones.length > 0 && (
+                <View style={styles.selectedZonesRow}>
+                  {selectedZones.map((z) => (
+                    <View key={z} style={styles.selectedZoneChip}>
+                      <Ionicons name="location" size={12} color={Colors.primary} />
+                      <Text style={styles.selectedZoneChipText}>{z}</Text>
+                      <Pressable onPress={() => toggleZone(z)}>
+                        <Ionicons name="close-circle" size={14} color={Colors.primary} />
+                      </Pressable>
+                    </View>
                   ))}
                 </View>
               )}
+              <View style={styles.zoneChipsGrid}>
+                {ZONES.map((z) => {
+                  const active = selectedZones.includes(z);
+                  return (
+                    <Pressable
+                      key={z}
+                      style={[styles.zoneChip, active && styles.zoneChipActive]}
+                      onPress={() => toggleZone(z)}
+                    >
+                      <Ionicons name={active ? "checkmark-circle" : "location-outline"} size={14} color={active ? "#fff" : Colors.light.textSecondary} />
+                      <Text style={[styles.zoneChipText, active && styles.zoneChipTextActive]}>{z}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
             <View style={styles.card}>
@@ -645,6 +703,17 @@ const styles = StyleSheet.create({
   docBtnDone: { backgroundColor: Colors.success + "15" },
   docThumb: { width: 24, height: 24, borderRadius: 4 },
   docBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  cardZoneHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  gpsBtn: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: Colors.primary + "15", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
+  gpsBtnText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  selectedZonesRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  selectedZoneChip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.primary + "15", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 },
+  selectedZoneChipText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  zoneChipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  zoneChip: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1.5, borderColor: Colors.light.border, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#fff" },
+  zoneChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  zoneChipText: { fontSize: 13, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
+  zoneChipTextActive: { color: "#fff", fontFamily: "Inter_600SemiBold" },
   saveBtn: { borderRadius: 14, overflow: "hidden" },
   saveBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 16 },
   saveBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },

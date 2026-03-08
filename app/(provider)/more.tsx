@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Image, Platform,
+  View, Text, StyleSheet, ScrollView, Pressable, Image, Platform, TouchableOpacity,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -109,13 +109,62 @@ export default function MoreScreen() {
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
-            <Text style={styles.statValue}>{providerProfile?.serviceLocation || "-"}</Text>
-            <Text style={styles.statLabel}>Zone</Text>
+            <Text style={styles.statValue} numberOfLines={1}>
+              {providerProfile?.serviceZones && providerProfile.serviceZones.length > 1
+                ? `${providerProfile.serviceZones.length} zones`
+                : (providerProfile?.serviceLocation || "-")}
+            </Text>
+            <Text style={styles.statLabel}>Zone(s)</Text>
           </View>
         </View>
       </LinearGradient>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
+        <View style={styles.servicesSection}>
+          <View style={styles.servicesSectionHeader}>
+            <View>
+              <Text style={styles.servicesSectionTitle}>Mes services</Text>
+              <Text style={styles.servicesSectionSub}>
+                {(providerProfile?.services?.length ?? 0) > 0
+                  ? `${providerProfile!.services!.length} service${providerProfile!.services!.length > 1 ? "s" : ""} actif${providerProfile!.services!.length > 1 ? "s" : ""}`
+                  : "Aucun service configuré"}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.addServiceFAB}
+              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push("/(provider)/more/profile-edit"); }}
+            >
+              <Ionicons name="add" size={20} color="#fff" />
+              <Text style={styles.addServiceFABText}>Ajouter</Text>
+            </TouchableOpacity>
+          </View>
+          {(providerProfile?.services ?? []).length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+              {(providerProfile?.services ?? []).slice(0, 5).map((svc) => (
+                <View key={svc.id} style={styles.svcMiniCard}>
+                  <Text style={styles.svcMiniName} numberOfLines={2}>{svc.serviceName}</Text>
+                  <Text style={styles.svcMiniCat}>{svc.categoryLabel}</Text>
+                </View>
+              ))}
+              {(providerProfile?.services?.length ?? 0) > 5 && (
+                <TouchableOpacity
+                  style={[styles.svcMiniCard, styles.svcMiniMore]}
+                  onPress={() => router.push("/(provider)/more/profile-edit")}
+                >
+                  <Ionicons name="ellipsis-horizontal" size={20} color={Colors.primary} />
+                  <Text style={styles.svcMiniMoreText}>+{(providerProfile?.services?.length ?? 0) - 5} autres</Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+          )}
+          {(providerProfile?.serviceZones ?? []).length > 1 && (
+            <View style={styles.zonesRow}>
+              <Ionicons name="location" size={13} color={Colors.primary} />
+              <Text style={styles.zonesText}>{(providerProfile?.serviceZones ?? []).join(" · ")}</Text>
+            </View>
+          )}
+        </View>
+
         {MENU_GROUPS.map((group) => (
           <View key={group.title} style={styles.menuGroup}>
             <Text style={styles.groupTitle}>{group.title}</Text>
@@ -199,4 +248,17 @@ const styles = StyleSheet.create({
   logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: Colors.error + "10", borderRadius: 14, paddingVertical: 14, borderWidth: 1.5, borderColor: Colors.error + "30", marginTop: 8 },
   logoutText: { fontSize: 16, fontFamily: "Inter_600SemiBold", color: Colors.error },
   version: { textAlign: "center", fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
+  servicesSection: { backgroundColor: "#fff", borderRadius: 16, padding: 14, borderWidth: 1, borderColor: Colors.light.border, gap: 4, marginBottom: 8 },
+  servicesSectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  servicesSectionTitle: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  servicesSectionSub: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginTop: 2 },
+  addServiceFAB: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: Colors.primary, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
+  addServiceFABText: { fontSize: 13, fontFamily: "Inter_700Bold", color: "#fff" },
+  svcMiniCard: { backgroundColor: Colors.primary + "08", borderRadius: 12, padding: 10, marginRight: 8, width: 110, gap: 4, borderWidth: 1, borderColor: Colors.primary + "20" },
+  svcMiniName: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.light.text, lineHeight: 16 },
+  svcMiniCat: { fontSize: 10, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
+  svcMiniMore: { alignItems: "center", justifyContent: "center", backgroundColor: Colors.light.background },
+  svcMiniMoreText: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  zonesRow: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: Colors.primary + "08", borderRadius: 8, padding: 8, marginTop: 4 },
+  zonesText: { flex: 1, fontSize: 11, fontFamily: "Inter_500Medium", color: Colors.primary, lineHeight: 16 },
 });
