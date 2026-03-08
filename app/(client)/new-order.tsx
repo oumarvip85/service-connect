@@ -512,7 +512,7 @@ export default function NewOrder() {
                 </TouchableOpacity>
               )}
             </View>
-            {(loadingSuggestions || addressSuggestions.length > 0) && address.length >= 3 && (
+            {address.length >= 3 && (
               <View style={styles.suggestionBox}>
                 {loadingSuggestions ? (
                   <View style={styles.suggestionLoading}>
@@ -523,12 +523,14 @@ export default function NewOrder() {
                   </View>
                 ) : (
                   <>
-                    <View style={styles.suggestionHeaderRow}>
-                      <Ionicons name="search" size={12} color="#9CA3AF" />
-                      <Text style={styles.suggestionHeader}>
-                        {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone || "Abidjan"}
-                      </Text>
-                    </View>
+                    {addressSuggestions.length > 0 && (
+                      <View style={styles.suggestionHeaderRow}>
+                        <Ionicons name="search" size={12} color="#9CA3AF" />
+                        <Text style={styles.suggestionHeader}>
+                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone || "Abidjan"}
+                        </Text>
+                      </View>
+                    )}
                     <ScrollView
                       style={{ maxHeight: 340 }}
                       keyboardShouldPersistTaps="handled"
@@ -538,7 +540,7 @@ export default function NewOrder() {
                       {addressSuggestions.map((s, i) => (
                         <TouchableOpacity
                           key={i}
-                          style={[styles.suggestionItem, i === addressSuggestions.length - 1 && { borderBottomWidth: 0 }]}
+                          style={styles.suggestionItem}
                           onPress={() => selectAddress(s)}
                           activeOpacity={0.7}
                         >
@@ -554,6 +556,21 @@ export default function NewOrder() {
                           <Ionicons name="return-up-back-outline" size={14} color="#D1D5DB" />
                         </TouchableOpacity>
                       ))}
+                      <TouchableOpacity
+                        style={[styles.suggestionItem, { borderBottomWidth: 0, backgroundColor: "#F9FAFB" }]}
+                        onPress={() => selectAddress({ main: address.trim(), secondary: selectedZone || "" })}
+                        activeOpacity={0.7}
+                      >
+                        <View style={[styles.suggestionIconWrap, { backgroundColor: "#E5E7EB" }]}>
+                          <Ionicons name="pencil" size={14} color="#6B7280" />
+                        </View>
+                        <View style={styles.suggestionTexts}>
+                          <Text style={[styles.suggestionMain, { color: "#374151" }]} numberOfLines={1}>
+                            Utiliser "{address.trim()}"
+                          </Text>
+                          <Text style={styles.suggestionSub}>Adresse saisie manuellement</Text>
+                        </View>
+                      </TouchableOpacity>
                     </ScrollView>
                   </>
                 )}
