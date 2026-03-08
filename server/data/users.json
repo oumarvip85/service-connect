@@ -68,5 +68,19 @@
     "address": "Cocody, Rue des Jardins, Villa 12",
     "createdAt": "2026-03-08",
     "accountStatus": "actif"
+  },
+  {
+    "id": "e3735851-d573-4a54-8cd5-f83ccd414585",
+    "username": "testprovider1",
+    "password": "pass1234",
+    "role": "provider",
+    "firstName": "Test",
+    "lastName": "Provider",
+    "phone": "+225 07 00 00 00 00",
+    "email": "testprovider1@example.com",
+    "city": "Abidjan",
+    "address": "Cocody, Rue des Jardins, Villa 12",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
   }
 ]

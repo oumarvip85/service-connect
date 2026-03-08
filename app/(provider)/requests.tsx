@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator, Linking,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -47,6 +47,30 @@ const STATUS_LABELS: Record<string, string> = {
   completed: "Terminée",
   cancelled: "Annulée",
 };
+
+const MISSION_STEPS = ["accepted", "en_route", "in_progress", "completed"] as const;
+const STEP_LABELS: Record<string, string> = {
+  accepted: "Acceptée",
+  en_route: "En route",
+  in_progress: "En cours",
+  completed: "Terminée",
+};
+const ACTIVE_MISSION_STATUSES = new Set(["accepted", "en_route", "in_progress", "completed"]);
+
+async function openMapsNavigation(address: string, city: string) {
+  const fullAddress = `${address}, ${city}, Côte d'Ivoire`;
+  const encoded = encodeURIComponent(fullAddress);
+  if (Platform.OS === "android") {
+    const nativeUrl = `google.navigation:q=${encoded}&mode=d`;
+    const canOpen = await Linking.canOpenURL(nativeUrl).catch(() => false);
+    if (canOpen) { Linking.openURL(nativeUrl); return; }
+  } else if (Platform.OS === "ios") {
+    const nativeUrl = `comgooglemaps://?daddr=${encoded}&directionsmode=driving`;
+    const canOpen = await Linking.canOpenURL(nativeUrl).catch(() => false);
+    if (canOpen) { Linking.openURL(nativeUrl); return; }
+  }
+  Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encoded}`);
+}
 
 function getProviderCategoryIds(providerProfile: any): string[] {
   const ids = new Set<string>();
@@ -214,10 +238,50 @@ export default function RequestsScreen() {
 
                   {expanded === order.id && (
                     <View style={styles.expandedContent}>
-                      <View style={[styles.infoRow, { alignItems: "flex-start" }]}>
+                      {/* Execution steps for active missions */}
+                      {ACTIVE_MISSION_STATUSES.has(order.status) && (
+                        <View style={styles.stepperWrap}>
+                          {MISSION_STEPS.map((step, i) => {
+                            const currentIdx = MISSION_STEPS.indexOf(order.status as typeof MISSION_STEPS[number]);
+                            const done = i < currentIdx;
+                            const current = i === currentIdx;
+                            return (
+                              <React.Fragment key={step}>
+                                <View style={styles.stepItem}>
+                                  <View style={[
+                                    styles.stepDot,
+                                    done && styles.stepDotDone,
+                                    current && styles.stepDotCurrent,
+                                  ]}>
+                                    {done
+                                      ? <Ionicons name="checkmark" size={11} color="#fff" />
+                                      : <Text style={[styles.stepNum, current && { color: "#fff" }]}>{i + 1}</Text>
+                                    }
+                                  </View>
+                                  <Text style={[
+                                    styles.stepLabel,
+                                    done && styles.stepLabelDone,
+                                    current && styles.stepLabelCurrent,
+                                    !done && !current && styles.stepLabelFuture,
+                                  ]}>{STEP_LABELS[step]}</Text>
+                                </View>
+                                {i < MISSION_STEPS.length - 1 && (
+                                  <View style={[styles.stepLine, done && styles.stepLineDone]} />
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
+                        </View>
+                      )}
+
+                      {/* Clickable address → opens Maps navigation */}
+                      <Pressable
+                        style={({ pressed }) => [styles.infoRow, { alignItems: "flex-start" }, pressed && { opacity: 0.6 }]}
+                        onPress={() => openMapsNavigation(order.address, order.zone)}
+                      >
                         <Ionicons name="location-outline" size={16} color={Colors.primary} style={{ marginTop: 2 }} />
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.infoText}>{order.address}</Text>
+                          <Text style={[styles.infoText, styles.addressText]}>{order.address}</Text>
                           {!!(order as any).addressCommune && (
                             <Text style={{ fontSize: 12, color: Colors.primary, fontFamily: "Inter_600SemiBold", marginTop: 2 }}>{(order as any).addressCommune}</Text>
                           )}
@@ -229,7 +293,8 @@ export default function RequestsScreen() {
                             ) : null;
                           })()}
                         </View>
-                      </View>
+                        <Ionicons name="navigate-outline" size={14} color={Colors.primary} style={{ marginTop: 2 }} />
+                      </Pressable>
                       {order.clientPhone && (
                         <View style={styles.infoRow}>
                           <Ionicons name="call-outline" size={16} color={Colors.primary} />
@@ -246,10 +311,12 @@ export default function RequestsScreen() {
                         <Ionicons name="card-outline" size={16} color={Colors.primary} />
                         <Text style={styles.infoText}>{formatPaymentMode(order.paymentMode)}</Text>
                       </View>
-                      <View style={styles.descBox}>
-                        <Text style={styles.descLabel}>Description</Text>
-                        <Text style={styles.descText}>{order.description}</Text>
-                      </View>
+                      {!!order.description && (
+                        <View style={styles.descBox}>
+                          <Text style={styles.descLabel}>Description</Text>
+                          <Text style={styles.descText}>{order.description}</Text>
+                        </View>
+                      )}
 
                       {isPending && (
                         <View style={styles.actionRow}>
@@ -326,4 +393,17 @@ const styles = StyleSheet.create({
   acceptBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
   acceptBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
   expandIcon: { alignItems: "center" },
+  addressText: { color: Colors.primary, textDecorationLine: "underline", fontFamily: "Inter_500Medium" },
+  stepperWrap: { flexDirection: "row", alignItems: "flex-start", paddingVertical: 8, paddingHorizontal: 4, backgroundColor: Colors.light.background, borderRadius: 10, padding: 12 },
+  stepItem: { flex: 1, alignItems: "center", gap: 6 },
+  stepDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
+  stepDotDone: { backgroundColor: Colors.success },
+  stepDotCurrent: { backgroundColor: Colors.primary },
+  stepNum: { fontSize: 10, fontFamily: "Inter_700Bold", color: Colors.light.textSecondary },
+  stepLabel: { fontSize: 9, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", textAlign: "center" },
+  stepLabelDone: { color: Colors.success, fontFamily: "Inter_600SemiBold" },
+  stepLabelCurrent: { color: Colors.primary, fontFamily: "Inter_700Bold" },
+  stepLabelFuture: { color: Colors.light.textTertiary },
+  stepLine: { flex: 1, height: 2, backgroundColor: Colors.light.border, marginBottom: 20 },
+  stepLineDone: { backgroundColor: Colors.success },
 });

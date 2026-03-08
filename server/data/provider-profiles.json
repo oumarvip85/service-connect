@@ -99,5 +99,19 @@
         "end": "13:00"
       }
     }
+  },
+  "e3735851-d573-4a54-8cd5-f83ccd414585": {
+    "userId": "e3735851-d573-4a54-8cd5-f83ccd414585",
+    "serviceType": "",
+    "serviceLocation": "",
+    "serviceCategory": "",
+    "yearsExperience": "",
+    "description": "",
+    "status": "offline",
+    "rating": 0,
+    "totalMissions": 0,
+    "totalRevenue": 0,
+    "skills": [],
+    "isProfileComplete": false
   }
 }
