@@ -205,9 +205,24 @@ export default function OrdersScreen() {
                       <Text style={styles.detailLabel}>Zone</Text>
                       <Text style={styles.detailValue}>{selected.zone}, Abidjan</Text>
                     </View>
-                    <View style={styles.detailRow}>
+                    <View style={[styles.detailRow, { alignItems: "flex-start" }]}>
                       <Text style={styles.detailLabel}>Adresse</Text>
-                      <Text style={styles.detailValue}>{selected.address}</Text>
+                      <View style={{ flex: 2 }}>
+                        <Text style={styles.detailValue}>{selected.address}</Text>
+                        {!!(selected as any).addressCommune && (
+                          <Text style={{ fontSize: 12, color: Colors.primary, fontWeight: "600", marginTop: 2 }}>{(selected as any).addressCommune}</Text>
+                        )}
+                        {(selected as any).addressDetails && (() => {
+                          const d = (selected as any).addressDetails;
+                          const parts = [d.landmark, d.building, d.floor && `Étage ${d.floor}`, d.gate && `Portail ${d.gate}`, d.apartment && `Appt ${d.apartment}`].filter(Boolean);
+                          return parts.length > 0 ? (
+                            <Text style={{ fontSize: 12, color: "#4B5563", marginTop: 2 }}>{parts.join(" · ")}</Text>
+                          ) : null;
+                        })()}
+                        {(selected as any).addressDetails?.note ? (
+                          <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 2, fontStyle: "italic" }}>Note : {(selected as any).addressDetails.note}</Text>
+                        ) : null}
+                      </View>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={styles.detailLabel}>Paiement</Text>

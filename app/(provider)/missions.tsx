@@ -167,7 +167,22 @@ export default function MissionsScreen() {
                       onPress={() => openMapsNavigation(mission.address, mission.zone)}
                     >
                       <Ionicons name="location-outline" size={16} color={Colors.primary} />
-                      <Text style={[styles.infoText, styles.addressText]}>{mission.address}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.infoText, styles.addressText]}>{mission.address}</Text>
+                        {!!(mission as any).addressCommune && (
+                          <Text style={styles.addressCommune}>{(mission as any).addressCommune}</Text>
+                        )}
+                        {(mission as any).addressDetails && (() => {
+                          const d = (mission as any).addressDetails;
+                          const parts = [d.landmark, d.building, d.floor && `Étage ${d.floor}`, d.gate && `Portail ${d.gate}`, d.apartment && `Appt ${d.apartment}`].filter(Boolean);
+                          return parts.length > 0 ? (
+                            <Text style={styles.addressDetailsText} numberOfLines={2}>{parts.join(" · ")}</Text>
+                          ) : null;
+                        })()}
+                        {(mission as any).addressDetails?.note ? (
+                          <Text style={styles.addressNoteText} numberOfLines={2}>Note : {(mission as any).addressDetails.note}</Text>
+                        ) : null}
+                      </View>
                       <Ionicons name="navigate-outline" size={14} color={Colors.primary} />
                     </Pressable>
                     {mission.clientPhone && (
@@ -304,8 +319,11 @@ const styles = StyleSheet.create({
   expandedSection: { gap: 12, borderTopWidth: 1, borderTopColor: Colors.light.border, paddingTop: 12 },
   infoRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   infoText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", flex: 1 },
-  addressRow: { paddingVertical: 2 },
+  addressRow: { paddingVertical: 2, alignItems: "flex-start" },
   addressText: { color: Colors.primary, textDecorationLine: "underline", fontFamily: "Inter_500Medium" },
+  addressCommune: { fontSize: 12, color: Colors.primary, fontFamily: "Inter_600SemiBold", marginTop: 2 },
+  addressDetailsText: { fontSize: 12, color: "#4B5563", fontFamily: "Inter_400Regular", marginTop: 2 },
+  addressNoteText: { fontSize: 12, color: "#6B7280", fontFamily: "Inter_400Regular", marginTop: 2, fontStyle: "italic" },
   descBox: { backgroundColor: Colors.light.background, borderRadius: 10, padding: 12, gap: 4 },
   descLabel: { fontSize: 11, color: Colors.light.textTertiary, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
   descText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", lineHeight: 20 },

@@ -5,10 +5,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Location from "expo-location";
-import { saveOrder, ServiceOrder } from "@/lib/orders";
+import { saveOrder, ServiceOrder, AddressDetails, AddressCoords } from "@/lib/orders";
 import { getApiUrl } from "@/lib/query-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
@@ -16,6 +16,7 @@ import Colors from "@/constants/colors";
 import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
 import { SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
 import { zoneDistancePx } from "@/constants/zones";
+import AddressPicker, { AddressResult } from "@/components/AddressPicker";
 
 interface ProviderCard {
   id: string;
@@ -68,8 +69,6 @@ function buildCalendarDays(month: number, year: number) {
 
 function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
 
-type PlaceSuggestion = { main: string; secondary: string };
-
 const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Abidjan: { lat: 5.3500, lng: -4.0000 }, Yamoussoukro: { lat: 6.8200, lng: -5.2800 },
   Bouaké: { lat: 7.6900, lng: -5.0300 }, Korhogo: { lat: 9.4600, lng: -5.6300 },
@@ -94,160 +93,6 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Logoualé: { lat: 7.1300, lng: -7.8900 },
 };
 
-const CI_BBOX = "-8.6026,4.3616,-2.4975,10.7411";
-
-const STREET_KEYWORDS = /^(avenue|boulevard|rue|allée|allée|impasse|voie|passage|chemin|route|av\.|bd\.?|blvd\.?)\s/i;
-
-type PhotonFeature = {
-  properties: {
-    name?: string;
-    street?: string;
-    housenumber?: string;
-    district?: string;
-    city?: string;
-    state?: string;
-    county?: string;
-    osm_key?: string;
-    osm_value?: string;
-  };
-};
-
-function parsePhotonFeature(f: PhotonFeature): { suggestion: PlaceSuggestion; dedupKey: string } | null {
-  const p = f.properties;
-  const isRoad = p.osm_key === "highway";
-  const main = p.name || (p.housenumber ? `${p.housenumber} ${p.street}` : p.street) || "";
-  if (!main) return null;
-  const parts: string[] = [];
-  if (!isRoad && p.street && p.name && p.name !== p.street) parts.push(p.street);
-  if (p.district) parts.push(p.district);
-  const locality = p.city || p.state;
-  if (locality && locality !== p.district && locality !== "Côte d'Ivoire") parts.push(locality);
-  const secondary = parts.join(", ");
-  const dedupKey = isRoad ? `${main}||${p.district ?? ""}` : `${main}||${secondary}`;
-  return { suggestion: { main, secondary }, dedupKey };
-}
-
-async function photonSearch(q: string, city: string, limit = 15): Promise<Array<{ suggestion: PlaceSuggestion; dedupKey: string }>> {
-  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
-  const p = new URLSearchParams({ q, lang: "fr", limit: String(limit), lat: String(center.lat), lon: String(center.lng), bbox: CI_BBOX });
-  const res = await fetch(`https://photon.komoot.io/api/?${p}`, { headers: { "User-Agent": "AlloService/1.0" } });
-  const data = await res.json() as { features?: PhotonFeature[] };
-  const out: Array<{ suggestion: PlaceSuggestion; dedupKey: string }> = [];
-  for (const f of data.features ?? []) {
-    const r = parsePhotonFeature(f);
-    if (r) out.push(r);
-  }
-  return out;
-}
-
-async function nominatimStreetSearch(street: string, city: string): Promise<PlaceSuggestion[]> {
-  const res = await fetch(
-    `https://nominatim.openstreetmap.org/search?street=${encodeURIComponent(street)}&city=${encodeURIComponent(city)}&countrycodes=ci&format=json&limit=8&accept-language=fr`,
-    { headers: { "User-Agent": "AlloService/1.0" } }
-  );
-  const data = await res.json() as Array<{ display_name: string }>;
-  return (data ?? []).map((item) => {
-    const parts = item.display_name.split(", ").filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
-    return { main: parts[0] ?? "", secondary: parts.slice(1, 4).join(", ") };
-  }).filter((s) => s.main);
-}
-
-async function fetchAddressSuggestionsPhoton(text: string, city: string): Promise<PlaceSuggestion[]> {
-  const isStreetQuery = STREET_KEYWORDS.test(text.trim());
-
-  const tasks: Array<Promise<Array<{ suggestion: PlaceSuggestion; dedupKey: string } | PlaceSuggestion>>> = [
-    photonSearch(text, city, 20),
-  ];
-
-  if (isStreetQuery) {
-    tasks.push(
-      nominatimStreetSearch(text, city).then((arr) =>
-        arr.map((s) => ({ suggestion: s, dedupKey: `${s.main}||${s.secondary}` }))
-      )
-    );
-    tasks.push(
-      photonSearch(`${text} ${city}`, city, 10)
-    );
-  }
-
-  const results = await Promise.all(tasks);
-  const seen = new Set<string>();
-  const suggestions: PlaceSuggestion[] = [];
-
-  for (const batch of results) {
-    for (const item of batch) {
-      const entry = "suggestion" in item ? item : { suggestion: item as PlaceSuggestion, dedupKey: `${(item as PlaceSuggestion).main}||${(item as PlaceSuggestion).secondary}` };
-      if (!seen.has(entry.dedupKey)) {
-        seen.add(entry.dedupKey);
-        suggestions.push(entry.suggestion);
-      }
-    }
-  }
-
-  return suggestions.slice(0, 12);
-}
-
-async function googleNewPlacesAutocomplete(text: string, city: string, key: string): Promise<PlaceSuggestion[]> {
-  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
-  const body = {
-    input: text,
-    languageCode: "fr",
-    regionCode: "CI",
-    includedRegionCodes: ["ci"],
-    locationBias: {
-      circle: {
-        center: { latitude: center.lat, longitude: center.lng },
-        radius: 40000,
-      },
-    },
-  };
-  const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json() as {
-    error?: { status: string; message: string };
-    suggestions?: Array<{
-      placePrediction?: {
-        structuredFormat?: {
-          mainText?: { text: string };
-          secondaryText?: { text: string };
-        };
-        text?: { text: string };
-      };
-      queryPrediction?: { text?: { text: string } };
-    }>;
-  };
-  if (data.error || !data.suggestions) return [];
-  const seen = new Set<string>();
-  const results: PlaceSuggestion[] = [];
-  for (const s of data.suggestions) {
-    const pred = s.placePrediction;
-    const query = s.queryPrediction;
-    let main = "";
-    let secondary = "";
-    if (pred?.structuredFormat?.mainText?.text) {
-      main = pred.structuredFormat.mainText.text;
-      secondary = (pred.structuredFormat.secondaryText?.text ?? "")
-        .replace(/,?\s*Côte d'Ivoire\s*/gi, "").trim();
-    } else if (pred?.text?.text) {
-      const parts = pred.text.text.split(",").map((p) => p.trim()).filter((p) => !/^(Côte d'Ivoire|CI)$/i.test(p));
-      main = parts[0] ?? "";
-      secondary = parts.slice(1).join(", ");
-    } else if (query?.text?.text) {
-      const parts = query.text.text.split(",").map((p) => p.trim()).filter((p) => !/^(Côte d'Ivoire|CI)$/i.test(p));
-      main = parts[0] ?? "";
-      secondary = parts.slice(1).join(", ");
-    }
-    if (main && !seen.has(main + secondary)) {
-      seen.add(main + secondary);
-      results.push({ main, secondary });
-    }
-  }
-  return results;
-}
-
 function findNearestCity(lat: number, lng: number): string {
   let nearest = "Abidjan";
   let minDist = Infinity;
@@ -259,63 +104,23 @@ function findNearestCity(lat: number, lng: number): string {
 }
 
 async function reverseGeocodePhoton(lat: number, lng: number): Promise<{ address: string; detectedCity?: string }> {
-  const res = await fetch(
-    `https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=fr`,
-    { headers: { "User-Agent": "AlloService/1.0" } }
-  );
-  const data = await res.json() as { features?: PhotonFeature[] };
-  const feat = data.features?.[0];
-  if (!feat) return { address: "" };
-  const p = feat.properties;
-  const parts: string[] = [];
-  const isQuartierNum = (s?: string) => !!s?.match(/^Q\s*\d+$/i);
-
-  if (p.housenumber && p.street && !isQuartierNum(p.street)) {
-    parts.push(`${p.housenumber} ${p.street}`);
-  } else if (p.street && !isQuartierNum(p.street)) {
-    parts.push(p.street);
-  } else if (p.name && !isQuartierNum(p.name)) {
-    // Named landmark — use it as primary
-    parts.push(p.name);
-    if (p.street && isQuartierNum(p.street)) parts.push(p.street);
-  } else if (p.street) {
-    // Only quartier number available — try to include landmark for context
-    const landmark = p.name && !isQuartierNum(p.name) ? ` · ${p.name}` : "";
-    parts.push(`${p.street}${landmark}`);
-  }
-  if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
-
-  const ciCityNorm = CI_CITIES.map((c) => c.toLowerCase());
-  const candidates = [p.city, p.county, p.state].filter(Boolean) as string[];
-  const detectedCity = candidates
-    .map((c) => CI_CITIES[ciCityNorm.indexOf(c.toLowerCase())])
-    .find(Boolean);
-
-  return { address: parts.join(", "), detectedCity };
-}
-
-async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
-  const queries = [`${text}, ${city}, Côte d'Ivoire`, `${text}, Côte d'Ivoire`];
-  const seen = new Set<string>();
-  const results: PlaceSuggestion[] = [];
-  for (const q of queries) {
-    if (results.length >= 8) break;
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=10&countrycodes=ci&accept-language=fr`,
-      { headers: { "User-Agent": "AlloService/1.0" } }
-    );
-    const data = await res.json() as Array<{ display_name: string }>;
-    for (const item of data ?? []) {
-      const parts = item.display_name.split(", ").filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
-      const main = parts[0] ?? "";
-      const secondary = parts.slice(1, 4).join(", ");
-      if (main && !seen.has(item.display_name)) {
-        seen.add(item.display_name);
-        results.push({ main, secondary });
-      }
-    }
-  }
-  return results;
+  try {
+    const res = await fetch(`https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=fr`, { headers: { "User-Agent": "AlloService/1.0" } });
+    const data = await res.json() as { features?: any[] };
+    const p = data.features?.[0]?.properties;
+    if (!p) return { address: "" };
+    const isQ = (s?: string) => !!s?.match(/^Q\s*\d+$/i);
+    const parts: string[] = [];
+    if (p.housenumber && p.street && !isQ(p.street)) parts.push(`${p.housenumber} ${p.street}`);
+    else if (p.street && !isQ(p.street)) parts.push(p.street);
+    else if (p.name && !isQ(p.name)) { parts.push(p.name); if (p.street && isQ(p.street)) parts.push(p.street); }
+    else if (p.street) parts.push(`${p.street}${p.name && !isQ(p.name) ? ` · ${p.name}` : ""}`);
+    if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
+    const ciNorm = CI_CITIES.map((c) => c.toLowerCase());
+    const detectedCity = [p.city, p.county, p.state].filter(Boolean)
+      .map((c: string) => CI_CITIES[ciNorm.indexOf(c.toLowerCase())]).find(Boolean);
+    return { address: parts.join(", "), detectedCity };
+  } catch { return { address: "" }; }
 }
 
 export default function NewOrder() {
@@ -330,7 +135,10 @@ export default function NewOrder() {
   const [selectedServiceLabel, setSelectedServiceLabel] = useState(params.serviceLabel || "");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
-  const [addressSuggestions, setAddressSuggestions] = useState<Array<{ main: string; secondary: string }>>([]);
+  const [addressCommune, setAddressCommune] = useState("");
+  const [addressCoords, setAddressCoords] = useState<AddressCoords | undefined>(undefined);
+  const [addressDetails, setAddressDetails] = useState<AddressDetails | undefined>(undefined);
+  const [showAddressPicker, setShowAddressPicker] = useState(false);
   const [selectedZone, setSelectedZone] = useState("");
   const [showCityPicker, setShowCityPicker] = useState(false);
   const [citySearch, setCitySearch] = useState("");
@@ -343,15 +151,12 @@ export default function NewOrder() {
   const [matchingProviders, setMatchingProviders] = useState<ProviderCard[]>([]);
   const [selectedProviderId, setSelectedProviderId] = useState<string>("");
   const [loadingProviders, setLoadingProviders] = useState(false);
-  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const today = new Date();
   const [calMonth, setCalMonth] = useState(today.getMonth());
   const [calYear, setCalYear] = useState(today.getFullYear());
-
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getZoneDistance = (zone1: string, zone2: string): number => {
     return zoneDistancePx(zone1, zone2);
@@ -440,53 +245,15 @@ export default function NewOrder() {
     }
   }, [step]);
 
-  const fetchAddressSuggestions = (text: string) => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (text.length < 2) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
-    setLoadingSuggestions(true);
-    debounceRef.current = setTimeout(async () => {
-      try {
-        const city = selectedZone || "Abidjan";
-        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
-
-        const [googleResults, photonResults] = await Promise.all([
-          key ? googleNewPlacesAutocomplete(text, city, key).catch(() => [] as PlaceSuggestion[]) : Promise.resolve([] as PlaceSuggestion[]),
-          fetchAddressSuggestionsPhoton(text, city).catch(() => [] as PlaceSuggestion[]),
-        ]);
-
-        const seen = new Set<string>();
-        const merged: PlaceSuggestion[] = [];
-        for (const s of [...googleResults, ...photonResults]) {
-          const k = s.main + "||" + s.secondary;
-          if (!seen.has(k)) { seen.add(k); merged.push(s); }
-        }
-
-        if (merged.length > 0) {
-          setAddressSuggestions(merged.slice(0, 12));
-          setLoadingSuggestions(false);
-          return;
-        }
-
-        const nominatim = await fetchAddressSuggestionsNominatim(text, city);
-        setAddressSuggestions(nominatim);
-      } catch {
-        setAddressSuggestions([]);
-      } finally {
-        setLoadingSuggestions(false);
-      }
-    }, 350);
-  };
-
-  const handleAddressChange = (text: string) => {
-    setAddress(text);
-    fetchAddressSuggestions(text);
-  };
-
-  const selectAddress = (suggestion: { main: string; secondary: string }) => {
-    const full = suggestion.secondary ? `${suggestion.main}, ${suggestion.secondary}` : suggestion.main;
-    setAddress(full);
-    setAddressSuggestions([]);
-    setLoadingSuggestions(false);
+  const handleAddressSelected = (result: AddressResult) => {
+    setAddress(result.formatted);
+    setAddressCommune(result.commune || "");
+    setAddressCoords(result.coords ? { lat: result.coords.lat, lng: result.coords.lng } : undefined);
+    setAddressDetails(result.details);
+    setShowAddressPicker(false);
+    if (result.commune && !selectedZone) {
+      setSelectedZone("Abidjan");
+    }
   };
 
   const handleUseCurrentLocation = async () => {
@@ -495,7 +262,12 @@ export default function NewOrder() {
       const { address: addr, detectedCity } = await reverseGeocodePhoton(lat, lng);
       const city = detectedCity ?? findNearestCity(lat, lng);
       if (city) setSelectedZone(city);
-      if (addr) { setAddress(addr); setAddressSuggestions([]); }
+      if (addr) {
+        setAddress(addr);
+        setAddressCoords({ lat, lng });
+        setAddressCommune("");
+        setAddressDetails(undefined);
+      }
       setGpsLoading(false);
     };
     try {
@@ -579,6 +351,9 @@ export default function NewOrder() {
         serviceName: selectedServiceLabel || undefined,
         description,
         address,
+        addressCommune: addressCommune || undefined,
+        addressCoords: addressCoords || undefined,
+        addressDetails: addressDetails || undefined,
         zone: selectedZone,
         scheduledDate: scheduledDate || undefined,
         scheduledTime: scheduledTime || undefined,
@@ -734,92 +509,52 @@ export default function NewOrder() {
                 <Text style={styles.gpsPillText}>{gpsLoading ? "Localisation..." : "Ma position"}</Text>
               </TouchableOpacity>
             </View>
-            <View style={styles.inputWrap}>
-              <Ionicons name="location-outline" size={18} color="#9CA3AF" />
-              <TextInput
-                style={styles.input}
-                placeholder={selectedZone ? `Adresse à ${selectedZone}` : "Sélectionnez d'abord une ville"}
-                placeholderTextColor="#9CA3AF"
-                value={address}
-                onChangeText={handleAddressChange}
-                editable={!!selectedZone || gpsLoading}
-              />
-              {address.length > 0 && (
-                <TouchableOpacity onPress={() => { setAddress(""); setAddressSuggestions([]); }}>
-                  <Ionicons name="close-circle" size={18} color="#9CA3AF" />
-                </TouchableOpacity>
-              )}
-            </View>
+
+            <TouchableOpacity
+              style={[styles.addressPickerTrigger, address ? styles.addressPickerTriggerFilled : null]}
+              onPress={() => setShowAddressPicker(true)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.addressPickerIcon}>
+                <Ionicons name="location" size={18} color={address ? Colors.primary : "#9CA3AF"} />
+              </View>
+              <View style={{ flex: 1 }}>
+                {address ? (
+                  <>
+                    <Text style={styles.addressPickerText} numberOfLines={2}>{address}</Text>
+                    {!!addressCommune && (
+                      <Text style={styles.addressPickerCommune}>{addressCommune}</Text>
+                    )}
+                    {addressDetails && Object.values(addressDetails).some(v => v) && (
+                      <Text style={styles.addressPickerDetails} numberOfLines={1}>
+                        {[addressDetails.landmark, addressDetails.building, addressDetails.floor, addressDetails.gate]
+                          .filter(Boolean).join(" · ")}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <Text style={styles.addressPickerPlaceholder}>
+                    Rechercher une rue, avenue, quartier...
+                  </Text>
+                )}
+              </View>
+              <View style={styles.addressPickerRight}>
+                {address ? (
+                  <TouchableOpacity onPress={(e) => { e.stopPropagation?.(); setAddress(""); setAddressCommune(""); setAddressCoords(undefined); setAddressDetails(undefined); }}>
+                    <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+                  </TouchableOpacity>
+                ) : (
+                  <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+                )}
+              </View>
+            </TouchableOpacity>
+
             {/Q\s*\d+/i.test(address) && (
               <View style={styles.gpsImpreciseHint}>
                 <Ionicons name="information-circle-outline" size={13} color={Colors.warning} />
                 <Text style={styles.gpsImpreciseText}>
-                  Adresse GPS approximative — précisez une rue ou un repère si possible
+                  Adresse GPS approximative — appuyez pour préciser
                 </Text>
-              </View>
-            )}
-            {address.length >= 3 && !!selectedZone && (
-              <View style={styles.suggestionBox}>
-                {loadingSuggestions ? (
-                  <View style={styles.suggestionLoading}>
-                    <ActivityIndicator size="small" color={Colors.primary} />
-                    <Text style={styles.suggestionLoadingText}>
-                      Recherche à {selectedZone}...
-                    </Text>
-                  </View>
-                ) : (
-                  <>
-                    {addressSuggestions.length > 0 && (
-                      <View style={styles.suggestionHeaderRow}>
-                        <Ionicons name="search" size={12} color="#9CA3AF" />
-                        <Text style={styles.suggestionHeader}>
-                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone}
-                        </Text>
-                      </View>
-                    )}
-                    <ScrollView
-                      style={{ maxHeight: 340 }}
-                      keyboardShouldPersistTaps="handled"
-                      nestedScrollEnabled
-                      showsVerticalScrollIndicator={false}
-                    >
-                      {addressSuggestions.map((s, i) => (
-                        <TouchableOpacity
-                          key={i}
-                          style={styles.suggestionItem}
-                          onPress={() => selectAddress(s)}
-                          activeOpacity={0.7}
-                        >
-                          <View style={styles.suggestionIconWrap}>
-                            <Ionicons name="location" size={16} color={Colors.primary} />
-                          </View>
-                          <View style={styles.suggestionTexts}>
-                            <Text style={styles.suggestionMain} numberOfLines={1}>{s.main}</Text>
-                            {!!s.secondary && (
-                              <Text style={styles.suggestionSub} numberOfLines={1}>{s.secondary}</Text>
-                            )}
-                          </View>
-                          <Ionicons name="return-up-back-outline" size={14} color="#D1D5DB" />
-                        </TouchableOpacity>
-                      ))}
-                      <TouchableOpacity
-                        style={[styles.suggestionItem, { borderBottomWidth: 0, backgroundColor: "#F9FAFB" }]}
-                        onPress={() => selectAddress({ main: address.trim(), secondary: selectedZone })}
-                        activeOpacity={0.7}
-                      >
-                        <View style={[styles.suggestionIconWrap, { backgroundColor: "#E5E7EB" }]}>
-                          <Ionicons name="pencil" size={14} color="#6B7280" />
-                        </View>
-                        <View style={styles.suggestionTexts}>
-                          <Text style={[styles.suggestionMain, { color: "#374151" }]} numberOfLines={1}>
-                            Utiliser "{address.trim()}"
-                          </Text>
-                          <Text style={styles.suggestionSub}>Adresse saisie manuellement</Text>
-                        </View>
-                      </TouchableOpacity>
-                    </ScrollView>
-                  </>
-                )}
               </View>
             )}
 
@@ -1152,7 +887,9 @@ export default function NewOrder() {
                     onPress={() => {
                       setSelectedZone(city);
                       setAddress("");
-                      setAddressSuggestions([]);
+                      setAddressCommune("");
+                      setAddressCoords(undefined);
+                      setAddressDetails(undefined);
                       setShowCityPicker(false);
                     }}
                     activeOpacity={0.7}
@@ -1219,6 +956,14 @@ export default function NewOrder() {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      <AddressPicker
+        visible={showAddressPicker}
+        onClose={() => setShowAddressPicker(false)}
+        onSelect={handleAddressSelected}
+        initialAddress={address}
+        initialCommune={addressCommune}
+      />
     </View>
   );
 }
@@ -1365,6 +1110,14 @@ const styles = StyleSheet.create({
   serviceChip: { backgroundColor: "#F3F4F6", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
   serviceChipText: { fontSize: 11, color: "#4B5563", fontWeight: "500" },
   moreServices: { fontSize: 12, color: "#9CA3AF", alignSelf: "center" },
+  addressPickerTrigger: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", paddingHorizontal: 14, paddingVertical: 12, gap: 10, minHeight: 52 },
+  addressPickerTriggerFilled: { borderColor: Colors.primary + "60", backgroundColor: Colors.primary + "04" },
+  addressPickerIcon: { width: 28, alignItems: "center" },
+  addressPickerText: { fontSize: 14, color: "#1F2937", fontWeight: "500", lineHeight: 20 },
+  addressPickerCommune: { fontSize: 12, color: Colors.primary, fontWeight: "600", marginTop: 2 },
+  addressPickerDetails: { fontSize: 11, color: "#6B7280", marginTop: 2 },
+  addressPickerPlaceholder: { fontSize: 14, color: "#9CA3AF" },
+  addressPickerRight: { marginLeft: "auto" as any },
   serviceConfirmCard: { backgroundColor: "#FFF", borderRadius: 20, padding: 24, alignItems: "center", marginHorizontal: 4, gap: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
   serviceConfirmIcon: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", marginBottom: 4 },
   serviceConfirmCategory: { fontSize: 13, fontWeight: "600", color: "#6B7280", textTransform: "uppercase", letterSpacing: 0.8 },

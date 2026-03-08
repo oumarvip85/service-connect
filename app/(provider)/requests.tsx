@@ -214,9 +214,21 @@ export default function RequestsScreen() {
 
                   {expanded === order.id && (
                     <View style={styles.expandedContent}>
-                      <View style={styles.infoRow}>
-                        <Ionicons name="location-outline" size={16} color={Colors.primary} />
-                        <Text style={styles.infoText}>{order.address}</Text>
+                      <View style={[styles.infoRow, { alignItems: "flex-start" }]}>
+                        <Ionicons name="location-outline" size={16} color={Colors.primary} style={{ marginTop: 2 }} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.infoText}>{order.address}</Text>
+                          {!!(order as any).addressCommune && (
+                            <Text style={{ fontSize: 12, color: Colors.primary, fontFamily: "Inter_600SemiBold", marginTop: 2 }}>{(order as any).addressCommune}</Text>
+                          )}
+                          {(order as any).addressDetails && (() => {
+                            const d = (order as any).addressDetails;
+                            const parts = [d.landmark, d.building, d.floor && `Étage ${d.floor}`, d.gate && `Portail ${d.gate}`].filter(Boolean);
+                            return parts.length > 0 ? (
+                              <Text style={{ fontSize: 12, color: "#4B5563", fontFamily: "Inter_400Regular", marginTop: 2 }} numberOfLines={2}>{parts.join(" · ")}</Text>
+                            ) : null;
+                          })()}
+                        </View>
                       </View>
                       {order.clientPhone && (
                         <View style={styles.infoRow}>

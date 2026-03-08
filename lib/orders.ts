@@ -2,6 +2,20 @@ import { getApiUrl } from "@/lib/query-client";
 
 export type OrderStatus = "pending" | "accepted" | "en_route" | "in_progress" | "completed" | "cancelled";
 
+export interface AddressDetails {
+  landmark?: string;
+  building?: string;
+  floor?: string;
+  gate?: string;
+  apartment?: string;
+  note?: string;
+}
+
+export interface AddressCoords {
+  lat: number;
+  lng: number;
+}
+
 export interface ServiceOrder {
   id: string;
   clientId: string;
@@ -12,6 +26,9 @@ export interface ServiceOrder {
   serviceName?: string;
   description: string;
   address: string;
+  addressCommune?: string;
+  addressCoords?: AddressCoords;
+  addressDetails?: AddressDetails;
   zone: string;
   scheduledDate?: string;
   scheduledTime?: string;

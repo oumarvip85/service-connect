@@ -54,5 +54,19 @@
     "address": "Abobo",
     "createdAt": "2026-03-08",
     "accountStatus": "actif"
+  },
+  {
+    "id": "7f084708-aadf-437a-859c-8e26d3c3861d",
+    "username": "testclient1",
+    "password": "pass1234",
+    "role": "client",
+    "firstName": "Test",
+    "lastName": "Client",
+    "phone": "+225 01 02 03 04 05",
+    "email": "testclient1@example.com",
+    "city": "Abidjan",
+    "address": "Cocody, Rue des Jardins, Villa 12",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
   }
 ]

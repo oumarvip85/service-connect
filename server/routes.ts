@@ -29,33 +29,72 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!input || input.trim().length < 2) {
       return res.json({ results: [] });
     }
-
     const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
-    if (!key) {
-      return res.json({ results: [], error: "no_key" });
-    }
-
+    if (!key) return res.json({ results: [], error: "no_key" });
     try {
       const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
-      const query = zone
-        ? `${input.trim()} ${zone} Abidjan Côte d'Ivoire`
-        : `${input.trim()} Abidjan Côte d'Ivoire`;
-
-      const params = new URLSearchParams({
-        query,
-        location: `${center.lat},${center.lng}`,
-        radius: "20000",
-        key,
-        language: "fr",
-        region: "ci",
-      });
-      const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`;
-      const response = await fetch(url);
+      const query = zone ? `${input.trim()} ${zone} Abidjan Côte d'Ivoire` : `${input.trim()} Abidjan Côte d'Ivoire`;
+      const params = new URLSearchParams({ query, location: `${center.lat},${center.lng}`, radius: "20000", key, language: "fr", region: "ci" });
+      const response = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
       const data = await response.json() as unknown;
       return res.json(data);
-    } catch {
-      return res.json({ results: [], error: "fetch_failed" });
-    }
+    } catch { return res.json({ results: [], error: "fetch_failed" }); }
+  });
+
+  // ── Google Places Autocomplete proxy (active once Places API is enabled) ──
+  app.post("/api/geocode/places", async (req: Request, res: Response) => {
+    const { input, commune } = req.body as { input?: string; commune?: string };
+    if (!input || input.trim().length < 2) return res.json({ suggestions: [] });
+    const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
+    if (!key) return res.json({ suggestions: [] });
+    try {
+      const center = (commune && ZONE_CENTER[commune]) || { lat: 5.3500, lng: -4.0000 };
+      const body = {
+        input: commune && commune !== "Toutes" ? `${input} ${commune} Abidjan` : `${input} Abidjan`,
+        languageCode: "fr", regionCode: "CI", includedRegionCodes: ["ci"],
+        locationBias: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius: 35000 } },
+      };
+      const r = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json() as { error?: any; suggestions?: any[] };
+      if (data.error || !data.suggestions) return res.json({ suggestions: [] });
+      const seen = new Set<string>();
+      const results: Array<{ main: string; secondary: string }> = [];
+      for (const s of data.suggestions) {
+        const pred = s.placePrediction;
+        const main = pred?.structuredFormat?.mainText?.text ?? pred?.text?.text?.split(",")[0] ?? "";
+        const secondary = (pred?.structuredFormat?.secondaryText?.text ?? "")
+          .replace(/,?\s*Côte d'Ivoire\s*/gi, "").trim();
+        if (main && !seen.has(main + secondary)) {
+          seen.add(main + secondary);
+          results.push({ main, secondary });
+        }
+      }
+      return res.json({ suggestions: results });
+    } catch { return res.json({ suggestions: [] }); }
+  });
+
+  // ── Google Reverse Geocoding proxy ────────────────────────────────────────
+  app.post("/api/geocode/reverse", async (req: Request, res: Response) => {
+    const { lat, lng } = req.body as { lat?: number; lng?: number };
+    if (!lat || !lng) return res.json({ address: "" });
+    const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
+    if (!key) return res.json({ address: "" });
+    try {
+      const r = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&language=fr&region=ci&result_type=street_address|route|neighborhood&key=${key}`);
+      const data = await r.json() as { status: string; results?: Array<{ formatted_address: string }> };
+      if (data.status === "OK" && data.results?.[0]) {
+        const addr = data.results[0].formatted_address
+          .replace(/,?\s*Côte d'Ivoire\s*/gi, "")
+          .replace(/,?\s*CI\s*$/gi, "")
+          .trim();
+        return res.json({ address: addr });
+      }
+      return res.json({ address: "" });
+    } catch { return res.json({ address: "" }); }
   });
 
   app.post("/api/auth/register", (req: Request, res: Response) => {
