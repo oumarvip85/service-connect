@@ -9,7 +9,6 @@ import {
   Platform,
   ActivityIndicator,
   Image,
-  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +23,11 @@ type Role = "client" | "provider";
 
 const CITIES = ["Abidjan", "Bouaké", "Daloa", "San-Pédro", "Yamoussoukro", "Korhogo", "Man", "Gagnoa"];
 
+function formatPhoneDisplay(digits: string) {
+  const d = digits.replace(/\D/g, "").slice(0, 10);
+  return d.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
+}
+
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
   const { register } = useAuth();
@@ -35,7 +39,7 @@ export default function RegisterScreen() {
   const [username, setUsername] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phoneDigits, setPhoneDigits] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -47,6 +51,14 @@ export default function RegisterScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const fullPhone = phoneDigits ? "+225 " + formatPhoneDisplay(phoneDigits) : "";
+
+  const handlePhoneChange = (text: string) => {
+    const digits = text.replace(/\D/g, "").slice(0, 10);
+    setPhoneDigits(digits);
+    setError("");
+  };
+
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -54,9 +66,7 @@ export default function RegisterScreen() {
       aspect: [1, 1],
       quality: 0.7,
     });
-    if (!result.canceled) {
-      setProfilePhoto(result.assets[0].uri);
-    }
+    if (!result.canceled) setProfilePhoto(result.assets[0].uri);
   };
 
   const validateStep1 = () => {
@@ -64,7 +74,7 @@ export default function RegisterScreen() {
     if (username.length < 4) return "L'identifiant doit faire au moins 4 caractères.";
     if (!firstName.trim()) return "Le prénom est requis.";
     if (!lastName.trim()) return "Le nom est requis.";
-    if (!phone.trim()) return "Le téléphone est requis.";
+    if (phoneDigits.length < 10) return "Veuillez entrer un numéro ivoirien valide (10 chiffres après +225).";
     if (!email.trim() || !email.includes("@")) return "Un email valide est requis.";
     if (!password || password.length < 6) return "Le mot de passe doit faire au moins 6 caractères.";
     if (password !== confirmPassword) return "Les mots de passe ne correspondent pas.";
@@ -87,7 +97,7 @@ export default function RegisterScreen() {
       username: username.trim(),
       firstName: firstName.trim(),
       lastName: lastName.trim(),
-      phone: phone.trim(),
+      phone: fullPhone,
       email: email.trim().toLowerCase(),
       password,
       profilePhoto,
@@ -103,31 +113,6 @@ export default function RegisterScreen() {
       setStep(1);
     }
   };
-
-  const Field = ({
-    label, value, setter, placeholder, keyboard = "default", secure = false, multiline = false
-  }: {
-    label: string; value: string; setter: (v: string) => void;
-    placeholder: string; keyboard?: any; secure?: boolean; multiline?: boolean;
-  }) => (
-    <View style={styles.inputGroup}>
-      <Text style={styles.inputLabel}>{label}</Text>
-      <View style={[styles.inputWrapper, multiline && { height: 80, alignItems: "flex-start", paddingVertical: 12 }]}>
-        <TextInput
-          style={[styles.input, multiline && { textAlignVertical: "top" }]}
-          placeholder={placeholder}
-          placeholderTextColor={Colors.light.textTertiary}
-          value={value}
-          onChangeText={(t) => { setter(t); setError(""); }}
-          keyboardType={keyboard}
-          secureTextEntry={secure}
-          autoCapitalize={secure || keyboard === "email-address" ? "none" : "words"}
-          multiline={multiline}
-          numberOfLines={multiline ? 3 : 1}
-        />
-      </View>
-    </View>
-  );
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.light.background }}>
@@ -161,11 +146,7 @@ export default function RegisterScreen() {
                     onPress={() => { setRole(r); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
                   >
                     <View style={[styles.roleIcon, { backgroundColor: role === r ? Colors.primary + "20" : Colors.light.border }]}>
-                      <Ionicons
-                        name={r === "client" ? "person" : "construct"}
-                        size={28}
-                        color={role === r ? Colors.primary : Colors.light.textTertiary}
-                      />
+                      <Ionicons name={r === "client" ? "person" : "construct"} size={28} color={role === r ? Colors.primary : Colors.light.textTertiary} />
                     </View>
                     <Text style={[styles.roleLabel, role === r && styles.roleLabelActive]}>
                       {r === "client" ? "Client" : "Prestataire"}
@@ -197,11 +178,89 @@ export default function RegisterScreen() {
               </Pressable>
             </View>
 
-            <Field label="Identifiant (ID utilisateur)" value={username} setter={setUsername} placeholder="Ex: kouame_yao" keyboard="default" />
-            <Field label="Prénom" value={firstName} setter={setFirstName} placeholder="Ex: Konan" />
-            <Field label="Nom" value={lastName} setter={setLastName} placeholder="Ex: Yao" />
-            <Field label="Téléphone" value={phone} setter={setPhone} placeholder="+225 07 XX XX XX" keyboard="phone-pad" />
-            <Field label="Email" value={email} setter={setEmail} placeholder="votre@email.com" keyboard="email-address" />
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Identifiant (ID utilisateur)</Text>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex: kouame_yao"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={username}
+                  onChangeText={(t) => { setUsername(t); setError(""); }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Prénom</Text>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex: Konan"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={firstName}
+                  onChangeText={(t) => { setFirstName(t); setError(""); }}
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Nom</Text>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex: Yao"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={lastName}
+                  onChangeText={(t) => { setLastName(t); setError(""); }}
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Téléphone</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.phonePrefix}>
+                  <Text style={styles.phonePrefixText}>+225</Text>
+                </View>
+                <View style={styles.phoneDivider} />
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="07 XX XX XX XX"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={formatPhoneDisplay(phoneDigits)}
+                  onChangeText={handlePhoneChange}
+                  keyboardType="number-pad"
+                  maxLength={14}
+                />
+                {phoneDigits.length === 10 && (
+                  <Ionicons name="checkmark-circle" size={18} color={Colors.success} style={{ marginLeft: 6 }} />
+                )}
+              </View>
+              {phoneDigits.length > 0 && phoneDigits.length < 10 && (
+                <Text style={styles.phoneHint}>{phoneDigits.length}/10 chiffres</Text>
+              )}
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Email</Text>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="votre@email.com"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={email}
+                  onChangeText={(t) => { setEmail(t); setError(""); }}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
 
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Mot de passe</Text>
@@ -221,7 +280,20 @@ export default function RegisterScreen() {
               </View>
             </View>
 
-            <Field label="Confirmer le mot de passe" value={confirmPassword} setter={setConfirmPassword} placeholder="Répéter le mot de passe" secure />
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Confirmer le mot de passe</Text>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Répéter le mot de passe"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={confirmPassword}
+                  onChangeText={(t) => { setConfirmPassword(t); setError(""); }}
+                  secureTextEntry
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
 
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Ville</Text>
@@ -241,7 +313,20 @@ export default function RegisterScreen() {
               )}
             </View>
 
-            <Field label="Adresse" value={address} setter={setAddress} placeholder="Ex: Cocody, Rue des Jardins, Villa 12" multiline />
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Adresse</Text>
+              <View style={[styles.inputWrapper, { height: 80, alignItems: "flex-start", paddingVertical: 12 }]}>
+                <TextInput
+                  style={[styles.input, { textAlignVertical: "top" }]}
+                  placeholder="Ex: Cocody, Rue des Jardins, Villa 12"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={address}
+                  onChangeText={(t) => { setAddress(t); setError(""); }}
+                  multiline
+                  numberOfLines={3}
+                />
+              </View>
+            </View>
           </>
         )}
 
@@ -264,7 +349,7 @@ export default function RegisterScreen() {
 
             <View style={styles.confirmList}>
               {[
-                { icon: "call-outline", label: "Téléphone", value: phone },
+                { icon: "call-outline", label: "Téléphone", value: fullPhone },
                 { icon: "mail-outline", label: "Email", value: email },
                 { icon: "location-outline", label: "Adresse", value: address },
               ].map((item) => (
@@ -351,6 +436,10 @@ const styles = StyleSheet.create({
   inputLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
   inputWrapper: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, height: 50 },
   input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
+  phonePrefix: { backgroundColor: Colors.primary + "15", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginRight: 4 },
+  phonePrefixText: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.primary, letterSpacing: 0.5 },
+  phoneDivider: { width: 1, height: 24, backgroundColor: Colors.light.border, marginRight: 10 },
+  phoneHint: { fontSize: 11, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary, paddingHorizontal: 2 },
   cityDropdown: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden", marginTop: -4 },
   cityItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 14 },
   cityItemActive: { backgroundColor: Colors.primary + "10" },
