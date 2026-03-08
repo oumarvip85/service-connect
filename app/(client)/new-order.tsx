@@ -93,47 +93,86 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Logoualé: { lat: 7.1300, lng: -7.8900 },
 };
 
+type AutocompletePrediction = {
+  description: string;
+  structured_formatting?: { main_text: string; secondary_text: string };
+};
+
+function cleanSecondary(raw: string): string {
+  return raw.replace(/,?\s*Côte d'Ivoire\s*/gi, "").replace(/,?\s*\bCI\b/g, "").trim().replace(/,\s*$/, "");
+}
+
+function parsePrediction(pred: AutocompletePrediction): PlaceSuggestion | null {
+  if (pred.structured_formatting) {
+    const main = pred.structured_formatting.main_text.trim();
+    const secondary = cleanSecondary(pred.structured_formatting.secondary_text || "");
+    return main ? { main, secondary } : null;
+  }
+  const parts = pred.description.split(",").map((s) => s.trim()).filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
+  const main = parts[0] || "";
+  const secondary = parts.slice(1).join(", ");
+  return main ? { main, secondary } : null;
+}
+
 async function fetchGoogleSuggestions(
   text: string,
   key: string,
   city = "Abidjan"
 ): Promise<PlaceSuggestion[]> {
   const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
+  const location = `${center.lat},${center.lng}`;
 
-  const makeCall = async (types?: string) => {
-    const p = new URLSearchParams({
-      input: text,
-      components: "country:ci",
-      location: `${center.lat},${center.lng}`,
-      radius: "30000",
-      language: "fr",
-      key,
-    });
+  const autocomplete = async (types?: string): Promise<AutocompletePrediction[]> => {
+    const p = new URLSearchParams({ input: text, components: "country:ci", location, radius: "40000", language: "fr", key });
     if (types) p.set("types", types);
     const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${p}`);
-    const data = await res.json() as {
-      status: string;
-      predictions?: Array<{
-        description: string;
-        structured_formatting: { main_text: string; secondary_text: string };
-      }>;
-    };
+    const data = await res.json() as { status: string; predictions?: AutocompletePrediction[] };
     return data.status === "OK" ? (data.predictions ?? []) : [];
   };
 
-  const [general, addresses] = await Promise.all([makeCall(), makeCall("address")]);
+  const queryAutocomplete = async (): Promise<AutocompletePrediction[]> => {
+    const p = new URLSearchParams({ input: text, location, radius: "40000", language: "fr", key });
+    const res = await fetch(`https://maps.googleapis.com/maps/api/place/queryautocomplete/json?${p}`);
+    const data = await res.json() as { status: string; predictions?: Array<{ description: string }> };
+    return data.status === "OK" ? (data.predictions ?? []) : [];
+  };
+
+  const geocode = async (): Promise<PlaceSuggestion[]> => {
+    const p = new URLSearchParams({ address: `${text}, ${city}, Côte d'Ivoire`, components: "country:CI", language: "fr", key });
+    const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${p}`);
+    const data = await res.json() as {
+      status: string;
+      results?: Array<{ formatted_address: string; geometry: { location: { lat: number; lng: number } } }>;
+    };
+    if (data.status !== "OK" || !data.results) return [];
+    return data.results.slice(0, 5).map((r) => {
+      const parts = r.formatted_address.split(",").map((s) => s.trim()).filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
+      return { main: parts[0] || r.formatted_address, secondary: parts.slice(1).join(", ") };
+    }).filter((s) => s.main);
+  };
+
+  const [general, addressType, queries] = await Promise.all([
+    autocomplete(),
+    autocomplete("address"),
+    queryAutocomplete(),
+  ]);
 
   const seen = new Set<string>();
   const suggestions: PlaceSuggestion[] = [];
-  for (const p of [...general, ...addresses]) {
-    if (!seen.has(p.description)) {
-      seen.add(p.description);
-      const main = p.structured_formatting.main_text;
-      const raw = p.structured_formatting.secondary_text || "";
-      const secondary = raw.replace(/,?\s*Côte d'Ivoire$/i, "").replace(/,?\s*CI$/i, "").trim();
-      if (main) suggestions.push({ main, secondary });
+
+  for (const pred of [...general, ...addressType, ...queries]) {
+    if (!seen.has(pred.description)) {
+      seen.add(pred.description);
+      const s = parsePrediction(pred);
+      if (s) suggestions.push(s);
     }
   }
+
+  if (suggestions.length === 0) {
+    const geoResults = await geocode();
+    suggestions.push(...geoResults);
+  }
+
   return suggestions.slice(0, 12);
 }
 
