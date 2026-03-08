@@ -316,7 +316,7 @@ export default function AddressPicker({ visible, onClose, onSelect, initialCity,
   const communeList = isAbidjan ? ["Toutes", ...ABIDJAN_COMMUNES] : [];
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={handleBack}>
+    <Modal visible={visible} animationType={Platform.OS === "web" ? "none" : "slide"} presentationStyle="fullScreen" onRequestClose={handleBack}>
       <View style={[styles.container, { paddingTop: topPad }]}>
 
         {/* ── Header ─────────────────────────────────────────────────── */}

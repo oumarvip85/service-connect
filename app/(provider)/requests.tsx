@@ -118,6 +118,7 @@ export default function RequestsScreen() {
       status: "accepted",
       providerId: user!.id,
       providerName: `${user!.firstName} ${user!.lastName}`,
+      providerPhone: (user as any).phone,
     }).then(() => {
       loadData();
       setExpanded(null);

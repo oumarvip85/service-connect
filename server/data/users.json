@@ -96,5 +96,47 @@
     "address": "Cocody, Villa Test",
     "createdAt": "2026-03-08",
     "accountStatus": "actif"
+  },
+  {
+    "id": "4c017f78-e6e8-4e83-8404-c21722e158bc",
+    "username": "marie_konan1773",
+    "password": "test1234",
+    "role": "client",
+    "firstName": "Marie",
+    "lastName": "Konan",
+    "phone": "+225 07 11 22 33",
+    "email": "test1773006927389@test.ci",
+    "city": "Abidjan",
+    "address": "Cocody, Rue des Jardins, Villa 12",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
+  },
+  {
+    "id": "6fc5936b-4986-4c4d-a082-0ef1a0add212",
+    "username": "marie_konan_test2",
+    "password": "test1234",
+    "role": "client",
+    "firstName": "Marie",
+    "lastName": "Konan",
+    "phone": "+225 07 11 22 34",
+    "email": "marie.konan.test2@test.ci",
+    "city": "Abidjan",
+    "address": "Cocody",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
+  },
+  {
+    "id": "a6f1fdc9-dcf2-4f1e-b2ea-e7a9504e2ff1",
+    "username": "amadou.client",
+    "password": "test1234",
+    "role": "client",
+    "firstName": "Amadou",
+    "lastName": "Client",
+    "phone": "+225 05 11 22 33",
+    "email": "amadou@test.ci",
+    "city": "Abidjan",
+    "address": "",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
   }
 ]

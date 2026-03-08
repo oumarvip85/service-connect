@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
 import { ServiceOrder, getAllOrders, formatPaymentMode } from "@/lib/orders";
@@ -26,14 +26,23 @@ export default function OrderDetail() {
 
   const [order, setOrder] = useState<ServiceOrder | null>(null);
   const [loading, setLoading] = useState(true);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
+  const fetchOrder = useCallback(() => {
     getAllOrders().then((orders) => {
       const found = orders.find((o) => o.id === orderId) ?? null;
       setOrder(found);
       setLoading(false);
     });
   }, [orderId]);
+
+  useEffect(() => {
+    fetchOrder();
+    intervalRef.current = setInterval(fetchOrder, 15000);
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [fetchOrder]);
 
   if (loading) {
     return (
@@ -76,6 +85,9 @@ export default function OrderDetail() {
 
   const currentStepIdx = STATUS_STEPS.findIndex((s) => s.key === order.status);
   const zoneCoord = ZONE_COORDS[order.zone] ?? ZONE_COORDS["Cocody"];
+  const mapCoord = order.addressCoords
+    ? { latitude: order.addressCoords.lat, longitude: order.addressCoords.lng }
+    : zoneCoord;
   const shortId = order.id.slice(-6).toUpperCase();
 
   return (
@@ -92,7 +104,15 @@ export default function OrderDetail() {
 
       <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Suivi en temps réel</Text>
+          <View style={styles.cardTitleRow}>
+            <Text style={styles.cardTitle}>Suivi en temps réel</Text>
+            {order.status !== "completed" && order.status !== "cancelled" && (
+              <View style={styles.liveBadge}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>En direct</Text>
+              </View>
+            )}
+          </View>
           {STATUS_STEPS.map((step, i) => {
             const isDone = i < currentStepIdx;
             const isCurrent = i === currentStepIdx;
@@ -133,12 +153,12 @@ export default function OrderDetail() {
               <Text style={styles.mapCardZone}>{order.zone}</Text>
             </View>
             <NativeMap
-              latitude={zoneCoord.latitude}
-              longitude={zoneCoord.longitude}
+              latitude={mapCoord.latitude}
+              longitude={mapCoord.longitude}
               title={order.address}
-              subtitle={order.zone}
-              providerLatitude={order.providerName ? zoneCoord.latitude + 0.005 : undefined}
-              providerLongitude={order.providerName ? zoneCoord.longitude + 0.004 : undefined}
+              subtitle={order.addressCommune || order.zone}
+              providerLatitude={order.providerName ? mapCoord.latitude + 0.005 : undefined}
+              providerLongitude={order.providerName ? mapCoord.longitude + 0.004 : undefined}
               providerTitle={order.providerName ?? undefined}
               height={180}
             />
@@ -169,10 +189,10 @@ export default function OrderDetail() {
                 <Text style={styles.providerService}>{order.categoryLabel}</Text>
               </View>
               <View style={styles.contactBtns}>
-                {order.clientPhone && (
+                {order.providerPhone && (
                   <TouchableOpacity
                     style={styles.contactBtn}
-                    onPress={() => Linking.openURL(`tel:${order.clientPhone!.replace(/\s/g, "")}`)}
+                    onPress={() => Linking.openURL(`tel:${order.providerPhone!.replace(/\s/g, "")}`)}
                   >
                     <Ionicons name="call" size={20} color={Colors.primary} />
                   </TouchableOpacity>
@@ -195,10 +215,19 @@ export default function OrderDetail() {
             <Text style={styles.detailKey}>Service</Text>
             <Text style={styles.detailVal}>{order.categoryLabel}</Text>
           </View>
-          <View style={styles.detailRow}>
-            <Ionicons name="location-outline" size={16} color="#9CA3AF" />
+          <View style={[styles.detailRow, { alignItems: "flex-start" }]}>
+            <Ionicons name="location-outline" size={16} color="#9CA3AF" style={{ marginTop: 2 }} />
             <Text style={styles.detailKey}>Adresse</Text>
-            <Text style={styles.detailVal} numberOfLines={2}>{order.address}, {order.zone}</Text>
+            <View style={{ flex: 1, alignItems: "flex-end" }}>
+              <Text style={styles.detailVal} numberOfLines={2}>
+                {order.address}{order.addressCommune ? `, ${order.addressCommune}` : ""}, {order.zone}
+              </Text>
+              {order.addressDetails && Object.values(order.addressDetails).some(v => v) && (
+                <Text style={styles.detailValSub} numberOfLines={2}>
+                  {[order.addressDetails.landmark, order.addressDetails.building, order.addressDetails.floor, order.addressDetails.gate].filter(Boolean).join(" · ")}
+                </Text>
+              )}
+            </View>
           </View>
           {(order.scheduledDate || order.scheduledTime) && (
             <View style={styles.detailRow}>
@@ -251,7 +280,12 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   card: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
+  cardTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   cardTitle: { fontSize: 16, fontWeight: "700", color: "#1F2937", marginBottom: 16 },
+  liveBadge: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#D1FAE5", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981" },
+  liveText: { fontSize: 11, fontWeight: "700", color: "#10B981" },
+  detailValSub: { fontSize: 11, color: "#9CA3AF", marginTop: 2, textAlign: "right" },
   mapCard: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   mapCardHeader: { flexDirection: "row", alignItems: "center", gap: 6, padding: 14, paddingBottom: 10 },
   mapCardTitle: { fontSize: 15, fontWeight: "700", color: "#1F2937", flex: 1 },

@@ -385,11 +385,11 @@ export default function NewOrder() {
         <Text style={styles.successText}>
           {`Votre demande de ${selectedCategoryLabel} à ${selectedZone} a bien été soumise.\n\nUn prestataire va vous contacter très prochainement.`}
         </Text>
-        <TouchableOpacity style={styles.successBtn} onPress={() => router.replace("/(client)/orders")}>
+        <TouchableOpacity style={styles.successBtn} onPress={() => router.navigate("/(client)/orders" as any)}>
           <Ionicons name="list" size={18} color="#FFF" />
           <Text style={styles.successBtnText}>Voir mes commandes</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.successBtnOutline} onPress={() => router.replace("/(client)")}>
+        <TouchableOpacity style={styles.successBtnOutline} onPress={() => router.navigate("/(client)/" as any)}>
           <Text style={styles.successBtnOutlineText}>Retour à l'accueil</Text>
         </TouchableOpacity>
       </View>
