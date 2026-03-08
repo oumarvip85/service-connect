@@ -16,7 +16,7 @@ import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
-import { useAuth } from "@/contexts/AuthContext";
+import { useAuth, ProviderService } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 import { SERVICE_CATEGORIES, getServicesByCategory } from "@/constants/services-data";
 import { addServiceRequest } from "@/lib/custom-services";
@@ -40,25 +40,28 @@ export default function ProfessionalSetupScreen() {
   const [selfieWithId, setSelfieWithId] = useState<string | undefined>(undefined);
   const [certificate, setCertificate] = useState<string | undefined>(undefined);
 
-  const [serviceCategory, setServiceCategory] = useState("");
-  const [selectedServiceId, setSelectedServiceId] = useState("");
-  const [selectedServiceName, setSelectedServiceName] = useState("");
-  const [isCustomService, setIsCustomService] = useState(false);
-  const [customServiceName, setCustomServiceName] = useState("");
-  const [customServicePrice, setCustomServicePrice] = useState("");
+  const [addedServices, setAddedServices] = useState<ProviderService[]>([]);
+
+  const [pickCategoryId, setPickCategoryId] = useState("");
+  const [pickServiceId, setPickServiceId] = useState("");
+  const [pickServiceName, setPickServiceName] = useState("");
+  const [pickIsCustom, setPickIsCustom] = useState(false);
+  const [pickCustomName, setPickCustomName] = useState("");
+  const [pickCustomPrice, setPickCustomPrice] = useState("");
+  const [showCategoryDrop, setShowCategoryDrop] = useState(false);
+  const [addServiceOpen, setAddServiceOpen] = useState(true);
 
   const [serviceLocation, setServiceLocation] = useState("");
   const [yearsExperience, setYearsExperience] = useState("");
   const [description, setDescription] = useState("");
 
-  const [showCategories, setShowCategories] = useState(false);
   const [showZones, setShowZones] = useState(false);
   const [showExperience, setShowExperience] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const selectedCategory = SERVICE_CATEGORIES.find((c) => c.id === serviceCategory);
-  const categoryServices = serviceCategory ? getServicesByCategory(serviceCategory) : [];
+  const selectedCategory = SERVICE_CATEGORIES.find((c) => c.id === pickCategoryId);
+  const categoryServices = pickCategoryId ? getServicesByCategory(pickCategoryId) : [];
 
   const pickImage = async (setter: (uri: string) => void) => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -69,71 +72,119 @@ export default function ProfessionalSetupScreen() {
     if (!result.canceled) setter(result.assets[0].uri);
   };
 
+  const resetPicker = () => {
+    setPickCategoryId("");
+    setPickServiceId("");
+    setPickServiceName("");
+    setPickIsCustom(false);
+    setPickCustomName("");
+    setPickCustomPrice("");
+    setShowCategoryDrop(false);
+  };
+
   const handleCategorySelect = (catId: string) => {
-    setServiceCategory(catId);
-    setSelectedServiceId("");
-    setSelectedServiceName("");
-    setIsCustomService(false);
-    setCustomServiceName("");
-    setCustomServicePrice("");
-    setShowCategories(false);
+    setPickCategoryId(catId);
+    setPickServiceId("");
+    setPickServiceName("");
+    setPickIsCustom(false);
+    setPickCustomName("");
+    setPickCustomPrice("");
+    setShowCategoryDrop(false);
   };
 
   const handleServiceSelect = (id: string, name: string) => {
-    setSelectedServiceId(id);
-    setSelectedServiceName(name);
-    setIsCustomService(false);
-    setCustomServiceName("");
+    setPickServiceId(id);
+    setPickServiceName(name);
+    setPickIsCustom(false);
+    setPickCustomName("");
   };
 
-  const handleCustomServiceSelect = () => {
-    setSelectedServiceId("custom");
-    setSelectedServiceName("");
-    setIsCustomService(true);
+  const handleCustomSelect = () => {
+    setPickServiceId("custom");
+    setPickServiceName("");
+    setPickIsCustom(true);
+  };
+
+  const handleAddService = () => {
+    if (!pickCategoryId || !pickServiceId) return;
+    if (pickIsCustom && !pickCustomName.trim()) return;
+
+    const cat = SERVICE_CATEGORIES.find((c) => c.id === pickCategoryId);
+    const finalName = pickIsCustom ? pickCustomName.trim() : pickServiceName;
+    const finalPrice = pickIsCustom ? (pickCustomPrice.trim() || "5 000") : (categoryServices.find((s) => s.id === pickServiceId)?.basePrice ?? "5 000");
+
+    const isDup = addedServices.some(
+      (s) => s.serviceName.toLowerCase() === finalName.toLowerCase()
+    );
+    if (isDup) {
+      setError("Ce service est déjà dans votre liste.");
+      return;
+    }
+
+    const newService: ProviderService = {
+      id: pickIsCustom
+        ? "custom_" + Date.now().toString() + Math.random().toString(36).substr(2, 5)
+        : pickServiceId,
+      categoryId: pickCategoryId,
+      categoryLabel: cat?.label ?? pickCategoryId,
+      serviceName: finalName,
+      basePrice: finalPrice,
+      isCustom: pickIsCustom,
+      customPending: pickIsCustom,
+    };
+
+    setAddedServices((prev) => [...prev, newService]);
+    setError("");
+    resetPicker();
+    setAddServiceOpen(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const removeService = (id: string) => {
+    setAddedServices((prev) => prev.filter((s) => s.id !== id));
   };
 
   const handleSave = async () => {
-    if (!serviceCategory || !serviceLocation || !yearsExperience) {
-      setError("Veuillez remplir la catégorie, la zone et les années d'expérience.");
+    if (!serviceLocation || !yearsExperience) {
+      setError("Veuillez choisir votre zone et vos années d'expérience.");
       return;
     }
-    if (!selectedServiceId) {
-      setError("Veuillez sélectionner votre service dans la catégorie choisie.");
-      return;
-    }
-    if (isCustomService && !customServiceName.trim()) {
-      setError("Veuillez saisir le nom de votre service.");
+    if (addedServices.length === 0) {
+      setError("Ajoutez au moins un service avant de continuer.");
       return;
     }
 
     setIsLoading(true);
     setError("");
 
-    const finalServiceName = isCustomService ? customServiceName.trim() : selectedServiceName;
-
-    if (isCustomService && user) {
-      await addServiceRequest({
-        categoryId: serviceCategory,
-        categoryLabel: selectedCategory?.label ?? serviceCategory,
-        serviceName: customServiceName.trim(),
-        basePrice: customServicePrice.trim() || "5 000",
-        requestedBy: user.id,
-        requestedByName: `${user.firstName} ${user.lastName}`,
-        requestedByRole: "provider",
-      });
+    const customServices = addedServices.filter((s) => s.isCustom);
+    for (const cs of customServices) {
+      if (user) {
+        await addServiceRequest({
+          categoryId: cs.categoryId,
+          categoryLabel: cs.categoryLabel,
+          serviceName: cs.serviceName,
+          basePrice: cs.basePrice,
+          requestedBy: user.id,
+          requestedByName: `${user.firstName} ${user.lastName}`,
+          requestedByRole: "provider",
+        });
+      }
     }
 
+    const firstService = addedServices[0];
     await updateProviderProfile({
       idCardPhoto,
       selfieWithId,
       professionalCertificate: certificate,
-      serviceType: finalServiceName,
+      serviceType: firstService.serviceName,
       serviceLocation,
-      serviceCategory,
+      serviceCategory: firstService.categoryId,
       yearsExperience,
       description: description.trim(),
       status: "offline",
       isProfileComplete: true,
+      services: addedServices,
     });
 
     setIsLoading(false);
@@ -167,215 +218,226 @@ export default function ProfessionalSetupScreen() {
           <Text style={styles.cardTitle}>Documents d'identité</Text>
           <Text style={styles.cardSub}>Tous les documents sont optionnels pour le moment</Text>
 
-          <View style={styles.docItem}>
-            <View style={styles.docInfo}>
-              <Ionicons name="document-outline" size={20} color={idCardPhoto ? Colors.success : Colors.light.textTertiary} />
-              <View>
-                <Text style={styles.docLabel}>Photo pièce d'identité</Text>
-                <Text style={styles.docOptional}>Optionnel</Text>
+          {[
+            { label: "Photo pièce d'identité", state: idCardPhoto, setter: setIdCardPhoto },
+            { label: "Selfie avec pièce d'identité", state: selfieWithId, setter: setSelfieWithId },
+            { label: "Certificat professionnel", state: certificate, setter: setCertificate },
+          ].map((doc, idx, arr) => (
+            <View key={doc.label} style={[styles.docItem, idx === arr.length - 1 && { borderBottomWidth: 0 }]}>
+              <View style={styles.docInfo}>
+                <Ionicons name="document-outline" size={20} color={doc.state ? Colors.success : Colors.light.textTertiary} />
+                <View>
+                  <Text style={styles.docLabel}>{doc.label}</Text>
+                  <Text style={styles.docOptional}>Optionnel</Text>
+                </View>
               </View>
+              <Pressable style={[styles.docBtn, doc.state && styles.docBtnDone]} onPress={() => pickImage(doc.setter)}>
+                {doc.state ? (
+                  <>
+                    <Image source={{ uri: doc.state }} style={styles.docThumb} />
+                    <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="cloud-upload-outline" size={16} color={Colors.primary} />
+                    <Text style={styles.docBtnText}>Ajouter</Text>
+                  </>
+                )}
+              </Pressable>
             </View>
-            <Pressable style={[styles.docBtn, idCardPhoto && styles.docBtnDone]} onPress={() => pickImage(setIdCardPhoto)}>
-              {idCardPhoto ? (
-                <>
-                  <Image source={{ uri: idCardPhoto }} style={styles.docThumb} />
-                  <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                </>
-              ) : (
-                <>
-                  <Ionicons name="cloud-upload-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.docBtnText}>Ajouter</Text>
-                </>
-              )}
-            </Pressable>
-          </View>
-
-          <View style={styles.docItem}>
-            <View style={styles.docInfo}>
-              <Ionicons name="document-outline" size={20} color={selfieWithId ? Colors.success : Colors.light.textTertiary} />
-              <View>
-                <Text style={styles.docLabel}>Selfie avec pièce d'identité</Text>
-                <Text style={styles.docOptional}>Optionnel</Text>
-              </View>
-            </View>
-            <Pressable style={[styles.docBtn, selfieWithId && styles.docBtnDone]} onPress={() => pickImage(setSelfieWithId)}>
-              {selfieWithId ? (
-                <>
-                  <Image source={{ uri: selfieWithId }} style={styles.docThumb} />
-                  <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                </>
-              ) : (
-                <>
-                  <Ionicons name="cloud-upload-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.docBtnText}>Ajouter</Text>
-                </>
-              )}
-            </Pressable>
-          </View>
-
-          <View style={[styles.docItem, { borderBottomWidth: 0 }]}>
-            <View style={styles.docInfo}>
-              <Ionicons name="document-outline" size={20} color={certificate ? Colors.success : Colors.light.textTertiary} />
-              <View>
-                <Text style={styles.docLabel}>Certificat professionnel</Text>
-                <Text style={styles.docOptional}>Optionnel</Text>
-              </View>
-            </View>
-            <Pressable style={[styles.docBtn, certificate && styles.docBtnDone]} onPress={() => pickImage(setCertificate)}>
-              {certificate ? (
-                <>
-                  <Image source={{ uri: certificate }} style={styles.docThumb} />
-                  <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                </>
-              ) : (
-                <>
-                  <Ionicons name="cloud-upload-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.docBtnText}>Ajouter</Text>
-                </>
-              )}
-            </Pressable>
-          </View>
+          ))}
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Votre service</Text>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Catégorie *</Text>
-            <Pressable
-              style={styles.inputWrapper}
-              onPress={() => {
-                setShowCategories(!showCategories);
-                setShowZones(false);
-                setShowExperience(false);
-              }}
-            >
-              {selectedCategory ? (
-                <View style={[styles.catDot, { backgroundColor: selectedCategory.color + "25" }]}>
-                  <Ionicons name={selectedCategory.icon as any} size={16} color={selectedCategory.color} />
-                </View>
-              ) : (
-                <Ionicons name="grid-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
-              )}
-              <Text style={[styles.inputText, !serviceCategory && { color: Colors.light.textTertiary }]}>
-                {selectedCategory?.label ?? "Choisir une catégorie..."}
-              </Text>
-              <Ionicons name={showCategories ? "chevron-up" : "chevron-down"} size={18} color={Colors.light.textTertiary} />
-            </Pressable>
-
-            {showCategories && (
-              <View style={styles.dropdown}>
-                <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
-                  {SERVICE_CATEGORIES.map((c) => (
-                    <Pressable
-                      key={c.id}
-                      style={[styles.dropdownItem, c.id === serviceCategory && styles.dropdownItemActive]}
-                      onPress={() => handleCategorySelect(c.id)}
-                    >
-                      <View style={[styles.catDot, { backgroundColor: c.color + "25" }]}>
-                        <Ionicons name={c.icon as any} size={14} color={c.color} />
-                      </View>
-                      <Text style={[styles.dropdownText, c.id === serviceCategory && { color: Colors.primary }]}>
-                        {c.label}
-                      </Text>
-                      <Text style={styles.dropdownSub}>{c.description}</Text>
-                      {c.id === serviceCategory && (
-                        <Ionicons name="checkmark" size={16} color={Colors.primary} />
-                      )}
-                    </Pressable>
-                  ))}
-                </ScrollView>
+          <View style={styles.cardTitleRow}>
+            <Text style={styles.cardTitle}>Mes services</Text>
+            {addedServices.length > 0 && (
+              <View style={styles.serviceBadge}>
+                <Text style={styles.serviceBadgeText}>{addedServices.length}</Text>
               </View>
             )}
           </View>
+          <Text style={styles.cardSub}>Ajoutez tous les services que vous proposez</Text>
 
-          {serviceCategory !== "" && (
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Sélectionner votre service *</Text>
-              <View style={styles.servicesListBox}>
-                {categoryServices.map((svc, idx) => {
-                  const isSelected = selectedServiceId === svc.id;
-                  return (
-                    <Pressable
-                      key={svc.id}
-                      style={[
-                        styles.serviceOption,
-                        idx < categoryServices.length - 1 && styles.serviceOptionBorder,
-                        isSelected && styles.serviceOptionSelected,
-                      ]}
-                      onPress={() => handleServiceSelect(svc.id, svc.name)}
-                    >
-                      <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
-                        {isSelected && <View style={styles.radioDot} />}
+          {addedServices.map((svc) => (
+            <View key={svc.id} style={styles.serviceChip}>
+              <View style={styles.serviceChipLeft}>
+                <View style={[styles.serviceChipDot, { backgroundColor: (SERVICE_CATEGORIES.find(c => c.id === svc.categoryId)?.color ?? Colors.primary) + "25" }]}>
+                  <Ionicons name={(SERVICE_CATEGORIES.find(c => c.id === svc.categoryId)?.icon ?? "apps") as any} size={14} color={SERVICE_CATEGORIES.find(c => c.id === svc.categoryId)?.color ?? Colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.serviceChipName}>{svc.serviceName}</Text>
+                  <View style={styles.serviceChipMeta}>
+                    <Text style={styles.serviceChipCat}>{svc.categoryLabel}</Text>
+                    {svc.isCustom && (
+                      <View style={styles.pendingBadge}>
+                        <Text style={styles.pendingBadgeText}>En attente</Text>
                       </View>
-                      <View style={styles.serviceOptionInfo}>
-                        <Text style={[styles.serviceOptionName, isSelected && { color: Colors.primary }]}>
-                          {svc.name}
-                        </Text>
-                        <Text style={styles.serviceOptionPrice}>Dès {svc.basePrice} FCFA</Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-
-                <Pressable
-                  style={[
-                    styles.serviceOption,
-                    styles.customServiceOption,
-                    isCustomService && styles.serviceOptionSelected,
-                  ]}
-                  onPress={handleCustomServiceSelect}
-                >
-                  <View style={[styles.radioCircle, isCustomService && styles.radioCircleSelected]}>
-                    {isCustomService && <View style={styles.radioDot} />}
+                    )}
                   </View>
-                  <View style={styles.serviceOptionInfo}>
-                    <Text style={[styles.serviceOptionName, isCustomService && { color: Colors.primary }]}>
-                      Mon service n'est pas dans la liste
-                    </Text>
-                    <Text style={styles.serviceOptionPrice}>Proposer un nouveau service</Text>
-                  </View>
-                  <Ionicons name="add-circle-outline" size={20} color={isCustomService ? Colors.primary : Colors.light.textTertiary} />
+                </View>
+              </View>
+              <View style={styles.serviceChipRight}>
+                <Text style={styles.serviceChipPrice}>{svc.basePrice} F</Text>
+                <Pressable onPress={() => removeService(svc.id)} style={styles.removeBtn}>
+                  <Ionicons name="close-circle" size={20} color={Colors.error} />
                 </Pressable>
               </View>
             </View>
-          )}
+          ))}
 
-          {isCustomService && (
-            <View style={styles.customServiceBox}>
-              <View style={styles.customServiceHeader}>
-                <Ionicons name="information-circle-outline" size={18} color={Colors.warning} />
-                <Text style={styles.customServiceInfo}>
-                  Votre service sera soumis à l'administrateur pour validation avant d'apparaître dans le catalogue.
-                </Text>
+          {!addServiceOpen ? (
+            <Pressable style={styles.addServiceBtn} onPress={() => setAddServiceOpen(true)}>
+              <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
+              <Text style={styles.addServiceBtnText}>Ajouter un service</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.pickerBox}>
+              <View style={styles.pickerHeader}>
+                <Text style={styles.pickerTitle}>Nouveau service</Text>
+                {addedServices.length > 0 && (
+                  <Pressable onPress={() => { resetPicker(); setAddServiceOpen(false); }}>
+                    <Ionicons name="close" size={20} color={Colors.light.textTertiary} />
+                  </Pressable>
+                )}
               </View>
+
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Nom du service *</Text>
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="hammer-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="Ex: Réparation machine à laver..."
-                    placeholderTextColor={Colors.light.textTertiary}
-                    value={customServiceName}
-                    onChangeText={setCustomServiceName}
-                  />
-                </View>
+                <Text style={styles.inputLabel}>Catégorie</Text>
+                <Pressable
+                  style={styles.inputWrapper}
+                  onPress={() => { setShowCategoryDrop(!showCategoryDrop); setShowZones(false); setShowExperience(false); }}
+                >
+                  {selectedCategory ? (
+                    <View style={[styles.catDot, { backgroundColor: selectedCategory.color + "25" }]}>
+                      <Ionicons name={selectedCategory.icon as any} size={15} color={selectedCategory.color} />
+                    </View>
+                  ) : (
+                    <Ionicons name="grid-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
+                  )}
+                  <Text style={[styles.inputText, !pickCategoryId && { color: Colors.light.textTertiary }]}>
+                    {selectedCategory?.label ?? "Choisir une catégorie..."}
+                  </Text>
+                  <Ionicons name={showCategoryDrop ? "chevron-up" : "chevron-down"} size={18} color={Colors.light.textTertiary} />
+                </Pressable>
+                {showCategoryDrop && (
+                  <View style={styles.dropdown}>
+                    <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+                      {SERVICE_CATEGORIES.map((c) => (
+                        <Pressable
+                          key={c.id}
+                          style={[styles.dropdownItem, c.id === pickCategoryId && styles.dropdownItemActive]}
+                          onPress={() => handleCategorySelect(c.id)}
+                        >
+                          <View style={[styles.catDot, { backgroundColor: c.color + "25" }]}>
+                            <Ionicons name={c.icon as any} size={13} color={c.color} />
+                          </View>
+                          <Text style={[styles.dropdownText, c.id === pickCategoryId && { color: Colors.primary }]}>{c.label}</Text>
+                          {c.id === pickCategoryId && <Ionicons name="checkmark" size={15} color={Colors.primary} />}
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
               </View>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Prix de base (FCFA)</Text>
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="cash-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="Ex: 10000"
-                    placeholderTextColor={Colors.light.textTertiary}
-                    value={customServicePrice}
-                    onChangeText={setCustomServicePrice}
-                    keyboardType="numeric"
-                  />
+
+              {pickCategoryId !== "" && (
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Service proposé</Text>
+                  <View style={styles.servicesListBox}>
+                    {categoryServices.map((svc, idx) => {
+                      const isSelected = pickServiceId === svc.id;
+                      const alreadyAdded = addedServices.some((s) => s.id === svc.id);
+                      return (
+                        <Pressable
+                          key={svc.id}
+                          style={[
+                            styles.serviceOption,
+                            idx < categoryServices.length - 1 && styles.serviceOptionBorder,
+                            isSelected && styles.serviceOptionSelected,
+                            alreadyAdded && { opacity: 0.4 },
+                          ]}
+                          onPress={() => !alreadyAdded && handleServiceSelect(svc.id, svc.name)}
+                          disabled={alreadyAdded}
+                        >
+                          <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
+                            {isSelected && <View style={styles.radioDot} />}
+                          </View>
+                          <View style={styles.serviceOptionInfo}>
+                            <Text style={[styles.serviceOptionName, isSelected && { color: Colors.primary }]}>{svc.name}</Text>
+                            <Text style={styles.serviceOptionPrice}>Dès {svc.basePrice} FCFA</Text>
+                          </View>
+                          {alreadyAdded && <Ionicons name="checkmark-circle" size={16} color={Colors.success} />}
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      style={[styles.serviceOption, styles.customServiceOption, pickIsCustom && styles.serviceOptionSelected]}
+                      onPress={handleCustomSelect}
+                    >
+                      <View style={[styles.radioCircle, pickIsCustom && styles.radioCircleSelected]}>
+                        {pickIsCustom && <View style={styles.radioDot} />}
+                      </View>
+                      <View style={styles.serviceOptionInfo}>
+                        <Text style={[styles.serviceOptionName, pickIsCustom && { color: Colors.primary }]}>
+                          Mon service n'est pas dans la liste
+                        </Text>
+                        <Text style={styles.serviceOptionPrice}>Proposer un nouveau service</Text>
+                      </View>
+                      <Ionicons name="add-circle-outline" size={18} color={pickIsCustom ? Colors.primary : Colors.light.textTertiary} />
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
+              )}
+
+              {pickIsCustom && (
+                <View style={styles.customBox}>
+                  <View style={styles.customBoxHeader}>
+                    <Ionicons name="information-circle-outline" size={16} color={Colors.warning} />
+                    <Text style={styles.customBoxInfo}>
+                      Soumis à l'administrateur pour validation avant d'apparaître dans le catalogue.
+                    </Text>
+                  </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Nom du service *</Text>
+                    <View style={styles.inputWrapper}>
+                      <Ionicons name="hammer-outline" size={16} color={Colors.light.textTertiary} style={{ marginRight: 8 }} />
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="Ex: Réparation machine à laver..."
+                        placeholderTextColor={Colors.light.textTertiary}
+                        value={pickCustomName}
+                        onChangeText={setPickCustomName}
+                      />
+                    </View>
+                  </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Prix de base (FCFA)</Text>
+                    <View style={styles.inputWrapper}>
+                      <Ionicons name="cash-outline" size={16} color={Colors.light.textTertiary} style={{ marginRight: 8 }} />
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="Ex: 10000"
+                        placeholderTextColor={Colors.light.textTertiary}
+                        value={pickCustomPrice}
+                        onChangeText={setPickCustomPrice}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  </View>
+                </View>
+              )}
+
+              {(pickServiceId !== "" || pickIsCustom) && (
+                <Pressable
+                  style={[styles.confirmBtn, (pickIsCustom && !pickCustomName.trim()) && { opacity: 0.5 }]}
+                  onPress={handleAddService}
+                  disabled={pickIsCustom && !pickCustomName.trim()}
+                >
+                  <Ionicons name="add-circle" size={18} color="#fff" />
+                  <Text style={styles.confirmBtnText}>Ajouter ce service</Text>
+                </Pressable>
+              )}
             </View>
           )}
         </View>
@@ -387,11 +449,7 @@ export default function ProfessionalSetupScreen() {
             <Text style={styles.inputLabel}>Zone de service *</Text>
             <Pressable
               style={styles.inputWrapper}
-              onPress={() => {
-                setShowZones(!showZones);
-                setShowCategories(false);
-                setShowExperience(false);
-              }}
+              onPress={() => { setShowZones(!showZones); setShowCategoryDrop(false); setShowExperience(false); }}
             >
               <Ionicons name="location-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
               <Text style={[styles.inputText, !serviceLocation && { color: Colors.light.textTertiary }]}>
@@ -419,11 +477,7 @@ export default function ProfessionalSetupScreen() {
             <Text style={styles.inputLabel}>Années d'expérience *</Text>
             <Pressable
               style={styles.inputWrapper}
-              onPress={() => {
-                setShowExperience(!showExperience);
-                setShowCategories(false);
-                setShowZones(false);
-              }}
+              onPress={() => { setShowExperience(!showExperience); setShowCategoryDrop(false); setShowZones(false); }}
             >
               <Ionicons name="briefcase-outline" size={18} color={Colors.light.textTertiary} style={{ marginRight: 10 }} />
               <Text style={[styles.inputText, !yearsExperience && { color: Colors.light.textTertiary }]}>
@@ -452,7 +506,7 @@ export default function ProfessionalSetupScreen() {
             <View style={[styles.inputWrapper, { height: 100, alignItems: "flex-start", paddingVertical: 12 }]}>
               <TextInput
                 style={[styles.inputField, { textAlignVertical: "top" }]}
-                placeholder="Décrivez votre service, vos compétences et votre expérience..."
+                placeholder="Décrivez votre expertise, vos compétences et votre expérience..."
                 placeholderTextColor={Colors.light.textTertiary}
                 value={description}
                 onChangeText={setDescription}
@@ -504,8 +558,11 @@ const styles = StyleSheet.create({
   headerSub: { fontSize: 13, color: "rgba(255,255,255,0.5)", fontFamily: "Inter_400Regular", marginTop: 2 },
   content: { padding: 20, gap: 16 },
   card: { backgroundColor: "#fff", borderRadius: 16, padding: 16, gap: 14, shadowColor: "rgba(0,0,0,0.06)", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 1, shadowRadius: 8, elevation: 2 },
+  cardTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   cardTitle: { fontSize: 16, fontFamily: "Inter_700Bold", color: Colors.light.text },
   cardSub: { fontSize: 13, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular", marginTop: -8 },
+  serviceBadge: { backgroundColor: Colors.primary, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  serviceBadgeText: { fontSize: 12, fontFamily: "Inter_700Bold", color: "#fff" },
   docItem: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: Colors.light.border },
   docInfo: { flexDirection: "row", alignItems: "center", gap: 10 },
   docLabel: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
@@ -514,34 +571,51 @@ const styles = StyleSheet.create({
   docBtnDone: { backgroundColor: Colors.success + "15" },
   docThumb: { width: 24, height: 24, borderRadius: 4 },
   docBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  serviceChip: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: Colors.light.background, borderRadius: 12, padding: 12, borderWidth: 1.5, borderColor: Colors.light.border },
+  serviceChipLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
+  serviceChipDot: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  serviceChipName: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  serviceChipMeta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
+  serviceChipCat: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
+  pendingBadge: { backgroundColor: Colors.warning + "20", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  pendingBadgeText: { fontSize: 10, fontFamily: "Inter_600SemiBold", color: Colors.warning },
+  serviceChipRight: { flexDirection: "row", alignItems: "center", gap: 8 },
+  serviceChipPrice: { fontSize: 13, fontFamily: "Inter_700Bold", color: Colors.primary },
+  removeBtn: { padding: 2 },
+  addServiceBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.primary + "50", paddingVertical: 12, borderStyle: "dashed" },
+  addServiceBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  pickerBox: { backgroundColor: Colors.light.background, borderRadius: 14, padding: 14, gap: 12, borderWidth: 1.5, borderColor: Colors.primary + "30" },
+  pickerHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  pickerTitle: { fontSize: 14, fontFamily: "Inter_700Bold", color: Colors.light.text },
   inputGroup: { gap: 7 },
-  inputLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
-  inputWrapper: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, height: 50 },
+  inputLabel: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
+  inputWrapper: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, height: 50 },
   inputText: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
   inputField: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
-  catDot: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center", marginRight: 10 },
+  catDot: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center", marginRight: 10 },
   dropdown: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
-  dropdownItem: { flexDirection: "row", alignItems: "center", padding: 12, borderBottomWidth: 1, borderBottomColor: Colors.light.border },
+  dropdownItem: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: Colors.light.border },
   dropdownItemActive: { backgroundColor: Colors.primary + "10" },
-  dropdownText: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
-  dropdownSub: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginRight: 4 },
-  servicesListBox: { backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
-  serviceOption: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 13, gap: 12 },
+  dropdownText: { flex: 1, fontSize: 14, fontFamily: "Inter_400Regular", color: Colors.light.text },
+  servicesListBox: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
+  serviceOption: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 13 },
   serviceOptionBorder: { borderBottomWidth: 1, borderBottomColor: Colors.light.border },
   serviceOptionSelected: { backgroundColor: Colors.primary + "08" },
-  serviceOptionInfo: { flex: 1 },
-  serviceOptionName: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
-  serviceOptionPrice: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginTop: 1 },
+  customServiceOption: { borderTopWidth: 1, borderTopColor: Colors.primary + "30", backgroundColor: Colors.primary + "04" },
   radioCircle: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
   radioCircleSelected: { borderColor: Colors.primary },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
-  customServiceOption: { borderTopWidth: 1.5, borderTopColor: Colors.primary + "30", backgroundColor: Colors.primary + "05" },
-  customServiceBox: { backgroundColor: Colors.light.background, borderRadius: 12, padding: 14, gap: 14, borderWidth: 1.5, borderColor: Colors.warning + "40" },
-  customServiceHeader: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
-  customServiceInfo: { flex: 1, fontSize: 13, color: Colors.warning, fontFamily: "Inter_400Regular", lineHeight: 18 },
-  errorBox: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(239,68,68,0.08)", borderRadius: 10, padding: 12, borderWidth: 1, borderColor: "rgba(239,68,68,0.2)" },
-  errorText: { flex: 1, fontSize: 14, fontFamily: "Inter_400Regular", color: Colors.error },
+  serviceOptionInfo: { flex: 1 },
+  serviceOptionName: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
+  serviceOptionPrice: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginTop: 2 },
+  customBox: { backgroundColor: Colors.warning + "08", borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: Colors.warning + "30" },
+  customBoxHeader: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  customBoxInfo: { flex: 1, fontSize: 12, color: Colors.warning, fontFamily: "Inter_400Regular", lineHeight: 17 },
+  confirmBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 12 },
+  confirmBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
+  errorBox: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: Colors.error + "10", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: Colors.error + "30" },
+  errorText: { flex: 1, fontSize: 13, color: Colors.error, fontFamily: "Inter_400Regular" },
   saveBtn: { borderRadius: 14, overflow: "hidden" },
-  saveBtnGradient: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 16 },
+  saveBtnGradient: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 17 },
   saveBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
 });

@@ -32,6 +32,16 @@ export const DEFAULT_WORKING_HOURS: WorkingHours = {
   dimanche: { enabled: false, start: "09:00", end: "13:00" },
 };
 
+export interface ProviderService {
+  id: string;
+  categoryId: string;
+  categoryLabel: string;
+  serviceName: string;
+  basePrice: string;
+  isCustom?: boolean;
+  customPending?: boolean;
+}
+
 export interface ProviderProfile {
   userId: string;
   idCardPhoto?: string;
@@ -49,6 +59,7 @@ export interface ProviderProfile {
   skills: string[];
   isProfileComplete: boolean;
   workingHours?: WorkingHours;
+  services?: ProviderService[];
 }
 
 export interface RegisterData {
