@@ -86,6 +86,21 @@ export default function MissionsScreen() {
     Linking.openURL(`tel:${phone.replace(/\s/g, "")}`);
   };
 
+  const openMapsNavigation = async (address: string, city: string) => {
+    const fullAddress = `${address}, ${city}, Côte d'Ivoire`;
+    const encoded = encodeURIComponent(fullAddress);
+    if (Platform.OS === "android") {
+      const nativeUrl = `google.navigation:q=${encoded}&mode=d`;
+      const canOpen = await Linking.canOpenURL(nativeUrl).catch(() => false);
+      if (canOpen) { Linking.openURL(nativeUrl); return; }
+    } else if (Platform.OS === "ios") {
+      const nativeUrl = `comgooglemaps://?daddr=${encoded}&directionsmode=driving`;
+      const canOpen = await Linking.canOpenURL(nativeUrl).catch(() => false);
+      if (canOpen) { Linking.openURL(nativeUrl); return; }
+    }
+    Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encoded}`);
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: Colors.light.background }}>
       <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 8 }]}>
@@ -147,10 +162,14 @@ export default function MissionsScreen() {
 
                 {isExpanded && (
                   <View style={styles.expandedSection}>
-                    <View style={styles.infoRow}>
+                    <Pressable
+                      style={({ pressed }) => [styles.infoRow, styles.addressRow, pressed && { opacity: 0.6 }]}
+                      onPress={() => openMapsNavigation(mission.address, mission.zone)}
+                    >
                       <Ionicons name="location-outline" size={16} color={Colors.primary} />
-                      <Text style={styles.infoText}>{mission.address}</Text>
-                    </View>
+                      <Text style={[styles.infoText, styles.addressText]}>{mission.address}</Text>
+                      <Ionicons name="navigate-outline" size={14} color={Colors.primary} />
+                    </Pressable>
                     {mission.clientPhone && (
                       <View style={styles.infoRow}>
                         <Ionicons name="call-outline" size={16} color={Colors.primary} />
@@ -285,6 +304,8 @@ const styles = StyleSheet.create({
   expandedSection: { gap: 12, borderTopWidth: 1, borderTopColor: Colors.light.border, paddingTop: 12 },
   infoRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   infoText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", flex: 1 },
+  addressRow: { paddingVertical: 2 },
+  addressText: { color: Colors.primary, textDecorationLine: "underline", fontFamily: "Inter_500Medium" },
   descBox: { backgroundColor: Colors.light.background, borderRadius: 10, padding: 12, gap: 4 },
   descLabel: { fontSize: 11, color: Colors.light.textTertiary, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
   descText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", lineHeight: 20 },
