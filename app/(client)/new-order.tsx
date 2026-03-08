@@ -258,21 +258,28 @@ function findNearestCity(lat: number, lng: number): string {
   return nearest;
 }
 
-async function reverseGeocodePhoton(lat: number, lng: number): Promise<string> {
+async function reverseGeocodePhoton(lat: number, lng: number): Promise<{ address: string; detectedCity?: string }> {
   const res = await fetch(
     `https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=fr`,
     { headers: { "User-Agent": "AlloService/1.0" } }
   );
   const data = await res.json() as { features?: PhotonFeature[] };
   const feat = data.features?.[0];
-  if (!feat) return "";
+  if (!feat) return { address: "" };
   const p = feat.properties;
   const parts: string[] = [];
   if (p.housenumber && p.street) parts.push(`${p.housenumber} ${p.street}`);
   else if (p.street) parts.push(p.street);
   else if (p.name) parts.push(p.name);
   if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
-  return parts.join(", ");
+
+  const ciCityNorm = CI_CITIES.map((c) => c.toLowerCase());
+  const candidates = [p.city, p.county, p.state].filter(Boolean) as string[];
+  const detectedCity = candidates
+    .map((c) => CI_CITIES[ciCityNorm.indexOf(c.toLowerCase())])
+    .find(Boolean);
+
+  return { address: parts.join(", "), detectedCity };
 }
 
 async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
@@ -474,9 +481,9 @@ export default function NewOrder() {
   const handleUseCurrentLocation = async () => {
     setGpsLoading(true);
     const doReverse = async (lat: number, lng: number) => {
-      const city = findNearestCity(lat, lng);
+      const { address: addr, detectedCity } = await reverseGeocodePhoton(lat, lng);
+      const city = detectedCity ?? findNearestCity(lat, lng);
       if (city) setSelectedZone(city);
-      const addr = await reverseGeocodePhoton(lat, lng);
       if (addr) { setAddress(addr); setAddressSuggestions([]); }
       setGpsLoading(false);
     };
