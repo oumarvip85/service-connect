@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export type UserRole = 'admin' | 'client' | 'provider';
 export type ProviderStatus = 'available' | 'on_mission' | 'offline';
 
+export type AccountStatus = 'actif' | 'suspendu' | 'banni';
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -16,6 +18,7 @@ export interface AuthUser {
   city: string;
   address: string;
   createdAt: string;
+  accountStatus?: AccountStatus;
 }
 
 export type DayKey = "lundi" | "mardi" | "mercredi" | "jeudi" | "vendredi" | "samedi" | "dimanche";
@@ -60,6 +63,7 @@ export interface ProviderProfile {
   isProfileComplete: boolean;
   workingHours?: WorkingHours;
   services?: ProviderService[];
+  validationStatus?: 'en_attente' | 'valide' | 'refuse' | 'suspendu';
 }
 
 export interface RegisterData {
@@ -134,6 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const users: Array<AuthUser & { password: string }> = usersRaw ? JSON.parse(usersRaw) : [];
       const found = users.find((u) => u.username === username && u.password === password);
       if (found) {
+        if (found.accountStatus === 'suspendu') return { success: false, error: 'Votre compte est suspendu. Contactez le support.' };
+        if (found.accountStatus === 'banni') return { success: false, error: 'Votre compte a été banni définitivement.' };
         const { password: _pw, ...userWithoutPw } = found;
         await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(userWithoutPw));
         let loadedProfile: ProviderProfile | null = null;
