@@ -108,6 +108,7 @@ export default function RegisterScreen() {
     setIsLoading(false);
     if (result.success) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace("/");
     } else {
       setError(result.error || "Erreur lors de la création du compte.");
       setStep(1);

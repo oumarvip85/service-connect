@@ -38,6 +38,7 @@ export default function LoginScreen() {
     setIsLoading(false);
     if (result.success) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace("/");
     } else {
       setError(result.error || "Erreur de connexion.");
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);

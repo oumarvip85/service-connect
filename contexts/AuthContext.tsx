@@ -110,11 +110,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (found) {
         const { password: _pw, ...userWithoutPw } = found;
         await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(userWithoutPw));
-        setUser(userWithoutPw);
+        let loadedProfile: ProviderProfile | null = null;
         if (userWithoutPw.role === 'provider') {
           const pp = await AsyncStorage.getItem(PROVIDER_PROFILE_KEY + userWithoutPw.id);
-          if (pp) setProviderProfile(JSON.parse(pp));
+          if (pp) loadedProfile = JSON.parse(pp);
         }
+        setUser(userWithoutPw);
+        if (loadedProfile) setProviderProfile(loadedProfile);
         return { success: true };
       }
     } catch {}
