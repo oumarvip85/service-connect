@@ -1,17 +1,17 @@
 import React, { useState, useCallback } from "react";
 import {
   View, Text, StyleSheet, FlatList, Pressable, TextInput,
-  Alert, Platform, Modal, ActivityIndicator,
+  Modal, ActivityIndicator, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { AccountStatus, AuthUser } from "@/contexts/AuthContext";
+import { getApiUrl } from "@/lib/query-client";
 
+type AccountStatus = "actif" | "suspendu" | "banni";
 type UserRole = "client" | "provider";
 
 interface DisplayUser {
@@ -22,13 +22,12 @@ interface DisplayUser {
   role: UserRole;
   accountStatus: AccountStatus;
   joined: string;
-  isReal: boolean;
 }
 
-const STATUS_CONFIG: Record<AccountStatus, { color: string; label: string; icon: string }> = {
-  actif: { color: Colors.success, label: "Actif", icon: "checkmark-circle" },
-  suspendu: { color: Colors.warning, label: "Suspendu", icon: "pause-circle" },
-  banni: { color: Colors.error, label: "Banni", icon: "ban" },
+const STATUS_CONFIG: Record<AccountStatus, { color: string; label: string }> = {
+  actif: { color: Colors.success, label: "Actif" },
+  suspendu: { color: Colors.warning, label: "Suspendu" },
+  banni: { color: Colors.error, label: "Banni" },
 };
 
 const ROLE_CONFIG: Record<UserRole, { color: string; label: string }> = {
@@ -37,8 +36,16 @@ const ROLE_CONFIG: Record<UserRole, { color: string; label: string }> = {
 };
 
 const FILTER_OPTIONS = ["Tous", "Clients", "Prestataires", "Actifs", "Suspendus", "Bannis"];
-const USERS_KEY = "@alloservice_users";
-const PROVIDER_PROFILE_KEY = "@alloservice_provider_";
+
+async function apiFetch(path: string, method = "GET", body?: unknown) {
+  const url = new URL(path, getApiUrl()).toString();
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return res.json();
+}
 
 export default function UsersScreen() {
   const insets = useSafeAreaInsets();
@@ -55,21 +62,22 @@ export default function UsersScreen() {
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
     try {
-      const raw = await AsyncStorage.getItem(USERS_KEY);
-      const stored: Array<AuthUser & { password?: string }> = raw ? JSON.parse(raw) : [];
-      const realUsers: DisplayUser[] = stored
+      const data = await apiFetch("/api/admin/users");
+      const all: any[] = data.users ?? [];
+      const mapped: DisplayUser[] = all
         .filter((u) => u.role !== "admin")
         .map((u) => ({
           id: u.id,
-          name: `${u.firstName} ${u.lastName}`,
+          name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.username,
           phone: u.phone || "-",
-          email: u.email,
+          email: u.email || "-",
           role: u.role as UserRole,
           accountStatus: (u.accountStatus ?? "actif") as AccountStatus,
-          joined: u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR", { month: "short", year: "numeric" }) : "-",
-          isReal: true,
+          joined: u.createdAt
+            ? new Date(u.createdAt).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })
+            : "-",
         }));
-      setUsers(realUsers);
+      setUsers(mapped);
     } catch {
       setUsers([]);
     }
@@ -78,57 +86,38 @@ export default function UsersScreen() {
 
   useFocusEffect(useCallback(() => { loadUsers(); }, [loadUsers]));
 
-  const persistStatusChange = async (userId: string, newStatus: AccountStatus) => {
-    try {
-      const raw = await AsyncStorage.getItem(USERS_KEY);
-      const stored: Array<AuthUser & { password?: string }> = raw ? JSON.parse(raw) : [];
-      const updated = stored.map((u) => u.id === userId ? { ...u, accountStatus: newStatus } : u);
-      await AsyncStorage.setItem(USERS_KEY, JSON.stringify(updated));
-    } catch {}
-  };
-
-  const persistDelete = async (userId: string, role: UserRole) => {
-    try {
-      const raw = await AsyncStorage.getItem(USERS_KEY);
-      const stored: Array<AuthUser & { password?: string }> = raw ? JSON.parse(raw) : [];
-      const updated = stored.filter((u) => u.id !== userId);
-      await AsyncStorage.setItem(USERS_KEY, JSON.stringify(updated));
-      if (role === "provider") {
-        await AsyncStorage.removeItem(PROVIDER_PROFILE_KEY + userId);
-      }
-    } catch {}
-  };
-
-  const handleAction = (user: DisplayUser, action: "suspend" | "ban" | "activate" | "delete") => {
+  const handleAction = async (user: DisplayUser, action: "suspend" | "ban" | "activate" | "delete") => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (action === "delete") {
       setConfirmDelete(true);
       return;
     }
-
     const statusMap: Record<"suspend" | "ban" | "activate", AccountStatus> = {
       suspend: "suspendu",
       ban: "banni",
       activate: "actif",
     };
     const newStatus = statusMap[action];
-
-    if (user.isReal) persistStatusChange(user.id, newStatus);
-    setUsers((prev) => prev.map((u) => u.id === user.id ? { ...u, accountStatus: newStatus } : u));
-    setSelected((prev) => prev ? { ...prev, accountStatus: newStatus } : prev);
-    setModalVisible(false);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    try {
+      await apiFetch(`/api/admin/users/${user.id}`, "PATCH", { accountStatus: newStatus });
+      setUsers((prev) => prev.map((u) => u.id === user.id ? { ...u, accountStatus: newStatus } : u));
+      setSelected((prev) => prev ? { ...prev, accountStatus: newStatus } : prev);
+      setModalVisible(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {}
   };
 
   const executeDelete = async () => {
     if (!selected) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    if (selected.isReal) await persistDelete(selected.id, selected.role);
-    setUsers((prev) => prev.filter((u) => u.id !== selected.id));
-    setModalVisible(false);
-    setSelected(null);
-    setConfirmDelete(false);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    try {
+      await apiFetch(`/api/admin/users/${selected.id}`, "DELETE");
+      setUsers((prev) => prev.filter((u) => u.id !== selected.id));
+      setModalVisible(false);
+      setSelected(null);
+      setConfirmDelete(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {}
   };
 
   const filtered = users.filter((u) => {
@@ -149,11 +138,15 @@ export default function UsersScreen() {
   const renderUser = ({ item }: { item: DisplayUser }) => {
     const sc = STATUS_CONFIG[item.accountStatus];
     const rc = ROLE_CONFIG[item.role];
-    const initials = item.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
+    const initials = item.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "??";
     return (
       <Pressable
         style={({ pressed }) => [styles.userCard, { opacity: pressed ? 0.95 : 1 }]}
-        onPress={() => { setSelected(item); setModalVisible(true); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+        onPress={() => {
+          setSelected(item);
+          setModalVisible(true);
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }}
       >
         <View style={[styles.avatar, { backgroundColor: rc.color + "20" }]}>
           <Text style={[styles.avatarText, { color: rc.color }]}>{initials}</Text>
@@ -164,14 +157,10 @@ export default function UsersScreen() {
             <View style={[styles.roleBadge, { backgroundColor: rc.color + "18" }]}>
               <Text style={[styles.roleText, { color: rc.color }]}>{rc.label}</Text>
             </View>
-            {item.isReal && (
-              <View style={styles.realBadge}>
-                <Text style={styles.realBadgeText}>Réel</Text>
-              </View>
-            )}
           </View>
           <Text style={styles.userPhone}>{item.phone}</Text>
           <Text style={styles.userEmail} numberOfLines={1}>{item.email}</Text>
+          <Text style={styles.userJoined}>Inscrit {item.joined}</Text>
         </View>
         <View style={[styles.statusDot, { backgroundColor: sc.color }]} />
       </Pressable>
@@ -238,7 +227,7 @@ export default function UsersScreen() {
       <Modal
         visible={modalVisible}
         transparent
-        animationType="slide"
+        animationType={Platform.OS === "web" ? "none" : "slide"}
         onRequestClose={() => { setModalVisible(false); setConfirmDelete(false); }}
       >
         <Pressable style={styles.overlay} onPress={() => { setModalVisible(false); setConfirmDelete(false); }}>
@@ -260,14 +249,12 @@ export default function UsersScreen() {
                       <Pressable
                         style={[styles.actionBtn, { backgroundColor: Colors.light.border, flex: 1 }]}
                         onPress={() => setConfirmDelete(false)}
-                        testID="cancel-delete-btn"
                       >
                         <Text style={[styles.actionText, { color: Colors.light.textSecondary }]}>Annuler</Text>
                       </Pressable>
                       <Pressable
                         style={[styles.actionBtn, { backgroundColor: Colors.error, flex: 1 }]}
                         onPress={executeDelete}
-                        testID="confirm-delete-btn"
                       >
                         <Ionicons name="trash-outline" size={18} color="#fff" />
                         <Text style={[styles.actionText, { color: "#fff" }]}>Confirmer</Text>
@@ -279,18 +266,11 @@ export default function UsersScreen() {
                     <View style={styles.sheetHeader}>
                       <View style={[styles.sheetAvatar, { backgroundColor: ROLE_CONFIG[selected.role].color + "20" }]}>
                         <Text style={[styles.sheetAvatarText, { color: ROLE_CONFIG[selected.role].color }]}>
-                          {selected.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
+                          {selected.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "??"}
                         </Text>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <View style={styles.sheetNameRow}>
-                          <Text style={styles.sheetName}>{selected.name}</Text>
-                          {selected.isReal && (
-                            <View style={styles.realBadge}>
-                              <Text style={styles.realBadgeText}>Compte réel</Text>
-                            </View>
-                          )}
-                        </View>
+                        <Text style={styles.sheetName}>{selected.name}</Text>
                         <Text style={styles.sheetPhone}>{selected.phone}</Text>
                         <Text style={styles.sheetEmail}>{selected.email}</Text>
                       </View>
@@ -319,24 +299,24 @@ export default function UsersScreen() {
 
                     <View style={styles.sheetActions}>
                       {selected.accountStatus !== "actif" && (
-                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.success + "18" }]} onPress={() => handleAction(selected, "activate")} testID="activate-btn">
+                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.success + "18" }]} onPress={() => handleAction(selected, "activate")}>
                           <Ionicons name="checkmark-circle-outline" size={20} color={Colors.success} />
                           <Text style={[styles.actionText, { color: Colors.success }]}>Activer le compte</Text>
                         </Pressable>
                       )}
                       {selected.accountStatus !== "suspendu" && (
-                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.warning + "18" }]} onPress={() => handleAction(selected, "suspend")} testID="suspend-btn">
+                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.warning + "18" }]} onPress={() => handleAction(selected, "suspend")}>
                           <Ionicons name="pause-circle-outline" size={20} color={Colors.warning} />
                           <Text style={[styles.actionText, { color: Colors.warning }]}>Suspendre le compte</Text>
                         </Pressable>
                       )}
                       {selected.accountStatus !== "banni" && (
-                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.error + "18" }]} onPress={() => handleAction(selected, "ban")} testID="ban-btn">
+                        <Pressable style={[styles.actionBtn, { backgroundColor: Colors.error + "18" }]} onPress={() => handleAction(selected, "ban")}>
                           <Ionicons name="ban-outline" size={20} color={Colors.error} />
                           <Text style={[styles.actionText, { color: Colors.error }]}>Bannir le compte</Text>
                         </Pressable>
                       )}
-                      <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleAction(selected, "delete")} testID="delete-btn">
+                      <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleAction(selected, "delete")}>
                         <Ionicons name="trash-outline" size={20} color={Colors.error} />
                         <Text style={[styles.actionText, { color: Colors.error }]}>Supprimer définitivement</Text>
                       </Pressable>
@@ -372,10 +352,9 @@ const styles = StyleSheet.create({
   userName: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   roleBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
   roleText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
-  realBadge: { backgroundColor: Colors.success + "20", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
-  realBadgeText: { fontSize: 10, fontFamily: "Inter_700Bold", color: Colors.success },
   userPhone: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
   userEmail: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary },
+  userJoined: { fontSize: 11, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary },
   statusDot: { width: 10, height: 10, borderRadius: 5 },
   empty: { alignItems: "center", paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 16, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
@@ -385,7 +364,6 @@ const styles = StyleSheet.create({
   sheetHeader: { flexDirection: "row", gap: 14, alignItems: "center" },
   sheetAvatar: { width: 60, height: 60, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   sheetAvatarText: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  sheetNameRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   sheetName: { fontSize: 18, fontFamily: "Inter_700Bold", color: Colors.light.text },
   sheetPhone: { fontSize: 14, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary, marginTop: 2 },
   sheetEmail: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary },

@@ -15,7 +15,7 @@ import { router, useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAllOrders, ServiceOrder, formatRelativeTime } from "@/lib/orders";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getApiUrl } from "@/lib/query-client";
 
 const QUICK_ACTIONS = [
   { label: "Prestataires", icon: "construct", route: "/providers", color: Colors.info },
@@ -57,16 +57,15 @@ export default function DashboardScreen() {
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
+      const adminUsersUrl = new URL("/api/admin/users", getApiUrl()).toString();
       Promise.all([
         getAllOrders(),
-        AsyncStorage.getItem("@alloservice_users"),
-      ]).then(([allOrders, usersRaw]) => {
+        fetch(adminUsersUrl).then((r) => r.json()).catch(() => ({ users: [] })),
+      ]).then(([allOrders, usersData]) => {
         setOrders(allOrders.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-        if (usersRaw) {
-          const users: any[] = JSON.parse(usersRaw);
-          setUserCount(users.filter((u) => u.role === "client").length);
-          setProviderCount(users.filter((u) => u.role === "provider").length);
-        }
+        const users: any[] = usersData.users ?? [];
+        setUserCount(users.filter((u) => u.role === "client").length);
+        setProviderCount(users.filter((u) => u.role === "provider").length);
         setLoading(false);
       });
     }, [])

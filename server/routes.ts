@@ -199,6 +199,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return res.json({ success: true, user: userWithoutPw });
   });
 
+  app.delete("/api/admin/users/:id", (req: Request, res: Response) => {
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Utilisateur introuvable." });
+    users.splice(idx, 1);
+    saveUsers(users);
+    return res.json({ success: true });
+  });
+
   app.get("/api/providers", (_req: Request, res: Response) => {
     const users = getUsers();
     const providerUsers = users.filter((u) => u.role === "provider");
