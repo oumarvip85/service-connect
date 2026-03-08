@@ -5,14 +5,27 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
 import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
 import { SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
+
+interface ProviderCard {
+  id: string;
+  name: string;
+  zone: string;
+  zoneDistance: number;
+  proximityLabel: string;
+  proximityColor: string;
+  services: string[];
+  rating: number;
+  totalMissions: number;
+}
 
 const DAY_INDEX_TO_KEY: DayKey[] = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const DAY_LABELS: Record<DayKey, string> = {
@@ -80,6 +93,9 @@ export default function NewOrder() {
   const [isLoading, setIsLoading] = useState(false);
   const [stepError, setStepError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [matchingProviders, setMatchingProviders] = useState<ProviderCard[]>([]);
+  const [selectedProviderId, setSelectedProviderId] = useState<string>("");
+  const [loadingProviders, setLoadingProviders] = useState(false);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const today = new Date();
@@ -87,6 +103,78 @@ export default function NewOrder() {
   const [calYear, setCalYear] = useState(today.getFullYear());
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const getZoneDistance = (zone1: string, zone2: string): number => {
+    const c1 = ZONE_COORDS[zone1];
+    const c2 = ZONE_COORDS[zone2];
+    if (!c1 || !c2) return 999;
+    const dlat = c1.latitude - c2.latitude;
+    const dlon = c1.longitude - c2.longitude;
+    return Math.sqrt(dlat * dlat + dlon * dlon);
+  };
+
+  const getProximityInfo = (dist: number): { label: string; color: string } => {
+    if (dist === 0) return { label: "Même zone", color: Colors.success };
+    if (dist < 0.05) return { label: "Zone proche", color: Colors.primary };
+    if (dist < 0.12) return { label: "Zone voisine", color: Colors.accent };
+    return { label: "Zone éloignée", color: Colors.light.textTertiary };
+  };
+
+  const loadProviders = async () => {
+    if (!selectedCategory || !selectedZone) return;
+    setLoadingProviders(true);
+    try {
+      const raw = await AsyncStorage.getItem("@alloservice_users");
+      const users: any[] = raw ? JSON.parse(raw) : [];
+      const providerUsers = users.filter((u) => u.role === "provider");
+
+      const cards: ProviderCard[] = [];
+      for (const u of providerUsers) {
+        try {
+          const ppRaw = await AsyncStorage.getItem(`@alloservice_provider_${u.id}`);
+          if (!ppRaw) continue;
+          const pp = JSON.parse(ppRaw);
+
+          const hasService =
+            pp.services?.some((s: any) => s.categoryId === selectedCategory) ||
+            pp.serviceCategory === selectedCategory;
+          if (!hasService) continue;
+
+          const matchingServices: string[] =
+            pp.services
+              ?.filter((s: any) => s.categoryId === selectedCategory)
+              .map((s: any) => s.serviceName) ??
+            (pp.serviceType ? [pp.serviceType] : ["Service général"]);
+
+          const zone: string = pp.serviceLocation ?? u.city ?? "Abidjan";
+          const dist = getZoneDistance(selectedZone, zone);
+          const { label, color } = getProximityInfo(dist);
+
+          cards.push({
+            id: u.id,
+            name: `${u.firstName} ${u.lastName}`,
+            zone,
+            zoneDistance: dist,
+            proximityLabel: label,
+            proximityColor: color,
+            services: matchingServices,
+            rating: pp.rating ?? 0,
+            totalMissions: pp.totalMissions ?? 0,
+          });
+        } catch {}
+      }
+
+      cards.sort((a, b) => a.zoneDistance - b.zoneDistance);
+      setMatchingProviders(cards);
+    } catch {}
+    setLoadingProviders(false);
+  };
+
+  useEffect(() => {
+    if (step === 3) {
+      loadProviders();
+    }
+  }, [step]);
 
   const fetchAddressSuggestions = (text: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -171,7 +259,7 @@ export default function NewOrder() {
     setSubmitted(true);
   };
 
-  const STEPS = ["Service", "Détails", "Paiement"];
+  const STEPS = ["Service", "Détails", "Prestataires", "Paiement"];
 
   if (submitted) {
     return (
@@ -441,6 +529,109 @@ export default function NewOrder() {
 
         {step === 3 && (
           <View style={styles.stepContent}>
+            <Text style={styles.stepTitle}>Choisir un prestataire</Text>
+            <View style={styles.zoneInfoBanner}>
+              <Ionicons name="location" size={14} color={Colors.primary} />
+              <Text style={styles.zoneInfoText}>
+                Prestataires disponibles pour <Text style={{ fontWeight: "700" }}>{selectedCategoryLabel}</Text> à <Text style={{ fontWeight: "700" }}>{selectedZone}</Text>, triés du plus proche au plus éloigné
+              </Text>
+            </View>
+
+            {loadingProviders ? (
+              <View style={styles.loadingBox}>
+                <ActivityIndicator color={Colors.primary} />
+                <Text style={styles.loadingText}>Recherche de prestataires...</Text>
+              </View>
+            ) : matchingProviders.length === 0 ? (
+              <View style={styles.emptyProviders}>
+                <Ionicons name="search-outline" size={48} color="#D1D5DB" />
+                <Text style={styles.emptyProvidersTitle}>Aucun prestataire trouvé</Text>
+                <Text style={styles.emptyProvidersText}>
+                  Aucun prestataire enregistré n'offre ce service pour le moment. Votre demande sera diffusée à tous les prestataires disponibles.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[styles.noPreferenceBtn, !selectedProviderId && styles.noPreferenceBtnActive]}
+                  onPress={() => setSelectedProviderId("")}
+                  testID="no-preference-btn"
+                >
+                  <View style={[styles.noPreferenceRadio, !selectedProviderId && styles.noPreferenceRadioActive]}>
+                    {!selectedProviderId && <View style={styles.noPreferenceRadioDot} />}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.noPreferenceLabel, !selectedProviderId && { color: Colors.primary }]}>
+                      Aucune préférence
+                    </Text>
+                    <Text style={styles.noPreferenceSub}>Envoyer à tous les prestataires disponibles</Text>
+                  </View>
+                  {!selectedProviderId && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                </TouchableOpacity>
+
+                {matchingProviders.map((p) => {
+                  const isSelected = selectedProviderId === p.id;
+                  const initials = p.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
+                  const stars = Math.round(p.rating);
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.providerCard, isSelected && styles.providerCardActive]}
+                      onPress={() => setSelectedProviderId(isSelected ? "" : p.id)}
+                      testID={`provider-${p.id}`}
+                    >
+                      <View style={styles.providerCardTop}>
+                        <View style={[styles.providerAvatar, isSelected && { backgroundColor: Colors.primary + "25" }]}>
+                          <Text style={[styles.providerAvatarText, isSelected && { color: Colors.primary }]}>{initials}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.providerNameRow}>
+                            <Text style={styles.providerName}>{p.name}</Text>
+                            <View style={[styles.proximityBadge, { backgroundColor: p.proximityColor + "18" }]}>
+                              <Text style={[styles.proximityText, { color: p.proximityColor }]}>{p.proximityLabel}</Text>
+                            </View>
+                          </View>
+                          <View style={styles.providerZoneRow}>
+                            <Ionicons name="location-outline" size={12} color="#9CA3AF" />
+                            <Text style={styles.providerZone}>{p.zone}, Abidjan</Text>
+                          </View>
+                          {p.rating > 0 && (
+                            <View style={styles.providerRatingRow}>
+                              {Array.from({ length: 5 }).map((_, i) => (
+                                <Ionicons
+                                  key={i}
+                                  name={i < stars ? "star" : "star-outline"}
+                                  size={12}
+                                  color={i < stars ? Colors.accent : "#D1D5DB"}
+                                />
+                              ))}
+                              <Text style={styles.providerRatingText}>{p.rating.toFixed(1)}</Text>
+                              <Text style={styles.providerMissions}>· {p.totalMissions} missions</Text>
+                            </View>
+                          )}
+                        </View>
+                        {isSelected && <Ionicons name="checkmark-circle" size={22} color={Colors.primary} />}
+                      </View>
+                      <View style={styles.providerServicesRow}>
+                        {p.services.slice(0, 3).map((s, i) => (
+                          <View key={i} style={styles.serviceChip}>
+                            <Text style={styles.serviceChipText} numberOfLines={1}>{s}</Text>
+                          </View>
+                        ))}
+                        {p.services.length > 3 && (
+                          <Text style={styles.moreServices}>+{p.services.length - 3}</Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </>
+            )}
+          </View>
+        )}
+
+        {step === 4 && (
+          <View style={styles.stepContent}>
             <Text style={styles.stepTitle}>Mode de paiement</Text>
 
             <View style={styles.summaryCard}>
@@ -452,6 +643,14 @@ export default function NewOrder() {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryKey}>Zone</Text>
                 <Text style={styles.summaryVal}>{selectedZone}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryKey}>Prestataire</Text>
+                <Text style={styles.summaryVal}>
+                  {selectedProviderId
+                    ? (matchingProviders.find((p) => p.id === selectedProviderId)?.name ?? "Sélectionné")
+                    : "Aucune préférence"}
+                </Text>
               </View>
               {(scheduledDate || scheduledTime) && (
                 <View style={styles.summaryRow}>
@@ -493,13 +692,15 @@ export default function NewOrder() {
             <Text style={styles.errorText}>{stepError}</Text>
           </View>
         ) : null}
-        {step < 3 ? (
+        {step < 4 ? (
           <TouchableOpacity
             style={[styles.nextBtn, (!selectedCategory && step === 1) && styles.nextBtnDisabled]}
             onPress={handleContinue}
             disabled={step === 1 && !selectedCategory}
           >
-            <Text style={styles.nextBtnText}>Continuer</Text>
+            <Text style={styles.nextBtnText}>
+              {step === 3 ? (selectedProviderId ? "Continuer avec ce prestataire" : "Continuer sans préférence") : "Continuer"}
+            </Text>
             <Ionicons name="arrow-forward" size={18} color="#FFF" />
           </TouchableOpacity>
         ) : (
@@ -663,6 +864,38 @@ const styles = StyleSheet.create({
   availAlertTextOk: { color: "#065F46" },
   availAlertTextWarn: { color: "#92400E" },
   availAlertTextOff: { color: "#991B1B" },
+  zoneInfoBanner: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: Colors.primary + "10", borderRadius: 10, padding: 12, marginBottom: 16 },
+  zoneInfoText: { flex: 1, fontSize: 12, color: Colors.primary, lineHeight: 18 },
+  loadingBox: { alignItems: "center", gap: 12, paddingVertical: 40 },
+  loadingText: { fontSize: 14, color: "#6B7280" },
+  emptyProviders: { alignItems: "center", gap: 12, paddingVertical: 32 },
+  emptyProvidersTitle: { fontSize: 16, fontWeight: "700", color: "#374151" },
+  emptyProvidersText: { fontSize: 13, color: "#6B7280", textAlign: "center", lineHeight: 20 },
+  noPreferenceBtn: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#FFF", borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1.5, borderColor: "#E5E7EB" },
+  noPreferenceBtnActive: { borderColor: Colors.primary, backgroundColor: Colors.primary + "06" },
+  noPreferenceRadio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: "#D1D5DB", alignItems: "center", justifyContent: "center" },
+  noPreferenceRadioActive: { borderColor: Colors.primary },
+  noPreferenceRadioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+  noPreferenceLabel: { fontSize: 14, fontWeight: "700", color: "#374151" },
+  noPreferenceSub: { fontSize: 12, color: "#9CA3AF", marginTop: 2 },
+  providerCard: { backgroundColor: "#FFF", borderRadius: 16, padding: 14, marginBottom: 10, borderWidth: 1.5, borderColor: "#E5E7EB", gap: 10 },
+  providerCardActive: { borderColor: Colors.primary, backgroundColor: Colors.primary + "04" },
+  providerCardTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  providerAvatar: { width: 48, height: 48, borderRadius: 16, backgroundColor: Colors.primary + "15", alignItems: "center", justifyContent: "center" },
+  providerAvatarText: { fontSize: 17, fontWeight: "700", color: Colors.primary },
+  providerNameRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  providerName: { fontSize: 15, fontWeight: "700", color: "#1F2937" },
+  proximityBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
+  proximityText: { fontSize: 11, fontWeight: "700" },
+  providerZoneRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
+  providerZone: { fontSize: 12, color: "#6B7280" },
+  providerRatingRow: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 4 },
+  providerRatingText: { fontSize: 12, fontWeight: "700", color: "#1F2937", marginLeft: 4 },
+  providerMissions: { fontSize: 12, color: "#9CA3AF" },
+  providerServicesRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  serviceChip: { backgroundColor: "#F3F4F6", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  serviceChipText: { fontSize: 11, color: "#4B5563", fontWeight: "500" },
+  moreServices: { fontSize: 12, color: "#9CA3AF", alignSelf: "center" },
   serviceConfirmCard: { backgroundColor: "#FFF", borderRadius: 20, padding: 24, alignItems: "center", marginHorizontal: 4, gap: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
   serviceConfirmIcon: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", marginBottom: 4 },
   serviceConfirmCategory: { fontSize: 13, fontWeight: "600", color: "#6B7280", textTransform: "uppercase", letterSpacing: 0.8 },
