@@ -1,7 +1,8 @@
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Platform, Alert,
+  Platform,
 } from "react-native";
+import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -22,6 +23,7 @@ export default function Profile() {
   const { user, logout } = useAuth();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   if (!user) {
     return (
@@ -60,18 +62,9 @@ export default function Profile() {
     );
   }
 
-  const handleLogout = () => {
-    Alert.alert("Déconnexion", "Voulez-vous vraiment vous déconnecter ?", [
-      { text: "Annuler", style: "cancel" },
-      {
-        text: "Déconnecter",
-        style: "destructive",
-        onPress: async () => {
-          await logout();
-          router.replace("/");
-        },
-      },
-    ]);
+  const handleLogout = async () => {
+    await logout();
+    router.replace("/");
   };
 
   const menuSections: { title: string; items: MenuItem[] }[] = [
@@ -103,7 +96,7 @@ export default function Profile() {
     {
       title: "",
       items: [
-        { icon: "log-out-outline", label: "Se déconnecter", onPress: handleLogout, danger: true },
+        { icon: "log-out-outline", label: "Se déconnecter", onPress: () => setConfirmLogout(true), danger: true },
       ],
     },
   ];
@@ -174,6 +167,24 @@ export default function Profile() {
         <Text style={styles.version}>AlloService v1.0 • Abidjan, Côte d'Ivoire</Text>
         <View style={{ height: 16 }} />
       </ScrollView>
+
+      {confirmLogout && (
+        <View style={styles.confirmOverlay}>
+          <View style={styles.confirmSheet}>
+            <View style={styles.confirmIcon}>
+              <Ionicons name="log-out-outline" size={28} color="#EF4444" />
+            </View>
+            <Text style={styles.confirmTitle}>Se déconnecter</Text>
+            <Text style={styles.confirmSub}>Voulez-vous vraiment vous déconnecter de votre compte ?</Text>
+            <TouchableOpacity style={styles.confirmBtn} onPress={handleLogout} activeOpacity={0.85}>
+              <Text style={styles.confirmBtnText}>Confirmer la déconnexion</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.confirmCancel} onPress={() => setConfirmLogout(false)} activeOpacity={0.7}>
+              <Text style={styles.confirmCancelText}>Annuler</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -220,4 +231,13 @@ const styles = StyleSheet.create({
   guestInfoRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
   guestInfoIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Colors.primary + "15", alignItems: "center", justifyContent: "center" },
   guestInfoText: { fontSize: 14, color: "#374151", flex: 1 },
+  confirmOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end", zIndex: 100 },
+  confirmSheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 28, alignItems: "center", paddingBottom: 40 },
+  confirmIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: "#FEE2E2", alignItems: "center", justifyContent: "center", marginBottom: 16 },
+  confirmTitle: { fontSize: 20, fontWeight: "700", color: "#1F2937", marginBottom: 8 },
+  confirmSub: { fontSize: 14, color: "#6B7280", textAlign: "center", lineHeight: 20, marginBottom: 24 },
+  confirmBtn: { width: "100%", backgroundColor: "#EF4444", borderRadius: 14, paddingVertical: 15, alignItems: "center", marginBottom: 10 },
+  confirmBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
+  confirmCancel: { width: "100%", borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14, paddingVertical: 13, alignItems: "center" },
+  confirmCancelText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
 });
