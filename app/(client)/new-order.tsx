@@ -1,6 +1,6 @@
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Platform, Alert,
+  TextInput, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -51,6 +51,8 @@ export default function NewOrder() {
   const [scheduledTime, setScheduledTime] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [stepError, setStepError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
 
   if (!user) {
     return (
@@ -63,24 +65,48 @@ export default function NewOrder() {
     );
   }
 
+  const handleContinue = () => {
+    setStepError("");
+    if (step === 2) {
+      if (!description.trim()) { setStepError("Veuillez décrire votre besoin."); return; }
+      if (!address.trim()) { setStepError("Veuillez indiquer votre adresse."); return; }
+      if (!selectedZone) { setStepError("Veuillez choisir une commune."); return; }
+    }
+    setStep(step + 1);
+  };
+
   const handleSubmit = async () => {
-    if (!selectedCategory) { Alert.alert("Erreur", "Choisissez un type de service."); return; }
-    if (!description.trim()) { Alert.alert("Erreur", "Décrivez votre besoin."); return; }
-    if (!address.trim() || !selectedZone) { Alert.alert("Erreur", "Indiquez votre adresse."); return; }
-    if (!paymentMode) { Alert.alert("Erreur", "Choisissez un mode de paiement."); return; }
+    setStepError("");
+    if (!paymentMode) { setStepError("Veuillez choisir un mode de paiement."); return; }
 
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 1200));
     setIsLoading(false);
-
-    Alert.alert(
-      "Demande envoyée !",
-      "Votre demande a été soumise. Un prestataire va vous contacter sous peu.",
-      [{ text: "Voir mes commandes", onPress: () => router.replace("/(client)/orders") }]
-    );
+    setSubmitted(true);
   };
 
   const STEPS = ["Service", "Détails", "Paiement"];
+
+  if (submitted) {
+    return (
+      <View style={styles.successContainer}>
+        <View style={styles.successIcon}>
+          <Ionicons name="checkmark-circle" size={72} color={Colors.primary} />
+        </View>
+        <Text style={styles.successTitle}>Demande envoyée !</Text>
+        <Text style={styles.successText}>
+          {`Votre demande de ${selectedCategoryLabel} à ${selectedZone} a bien été soumise.\n\nUn prestataire va vous contacter très prochainement.`}
+        </Text>
+        <TouchableOpacity style={styles.successBtn} onPress={() => router.replace("/(client)/orders")}>
+          <Ionicons name="list" size={18} color="#FFF" />
+          <Text style={styles.successBtnText}>Voir mes commandes</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.successBtnOutline} onPress={() => router.replace("/(client)")}>
+          <Text style={styles.successBtnOutlineText}>Retour à l'accueil</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -218,10 +244,6 @@ export default function NewOrder() {
                   <Text style={styles.summaryVal}>{scheduledDate} {scheduledTime}</Text>
                 </View>
               )}
-              <View style={[styles.summaryRow, styles.summaryTotal]}>
-                <Text style={styles.summaryTotalKey}>Commission plateforme</Text>
-                <Text style={styles.summaryTotalVal}>15%</Text>
-              </View>
             </View>
 
             <Text style={styles.fieldLabel}>Choisissez un mode de paiement *</Text>
@@ -250,10 +272,16 @@ export default function NewOrder() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Platform.OS === "web" ? 34 + 8 : insets.bottom + 8 }]}>
+        {stepError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={16} color="#EF4444" />
+            <Text style={styles.errorText}>{stepError}</Text>
+          </View>
+        ) : null}
         {step < 3 ? (
           <TouchableOpacity
             style={[styles.nextBtn, (!selectedCategory && step === 1) && styles.nextBtnDisabled]}
-            onPress={() => setStep(step + 1)}
+            onPress={handleContinue}
             disabled={step === 1 && !selectedCategory}
           >
             <Text style={styles.nextBtnText}>Continuer</Text>
@@ -318,8 +346,18 @@ const styles = StyleSheet.create({
   paymentLabelActive: { color: Colors.primary },
   infoBox: { flexDirection: "row", gap: 8, backgroundColor: Colors.primary + "10", borderRadius: 10, padding: 12, marginTop: 16 },
   infoText: { flex: 1, fontSize: 12, color: Colors.primary, lineHeight: 18 },
-  footer: { backgroundColor: "#FFF", padding: 16, borderTopWidth: 1, borderTopColor: "#F3F4F6" },
+  footer: { backgroundColor: "#FFF", padding: 16, borderTopWidth: 1, borderTopColor: "#F3F4F6", gap: 10 },
   nextBtn: { backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   nextBtnDisabled: { backgroundColor: "#D1D5DB" },
   nextBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
+  errorBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#FEE2E2", borderRadius: 10, padding: 12 },
+  errorText: { flex: 1, fontSize: 13, color: "#EF4444", fontWeight: "600" },
+  successContainer: { flex: 1, backgroundColor: "#F9FAFB", alignItems: "center", justifyContent: "center", padding: 32 },
+  successIcon: { marginBottom: 20 },
+  successTitle: { fontSize: 24, fontWeight: "700", color: "#1F2937", marginBottom: 16, textAlign: "center" },
+  successText: { fontSize: 15, color: "#6B7280", textAlign: "center", lineHeight: 24, marginBottom: 32 },
+  successBtn: { backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, width: "100%", marginBottom: 12 },
+  successBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
+  successBtnOutline: { borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32, width: "100%", alignItems: "center" },
+  successBtnOutlineText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
 });
