@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import Colors from "@/constants/colors";
 import { SERVICE_ITEMS, SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
 import {
   getServiceRequests,
+  getApprovedCustomServices,
   approveServiceRequest,
   updateRequestStatus,
   CustomServiceRequest,
@@ -72,17 +73,43 @@ export default function ServicesScreen() {
 
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
-  const loadRequests = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoadingRequests(true);
-    const all = await getServiceRequests();
+    const [all, customApproved] = await Promise.all([
+      getServiceRequests(),
+      getApprovedCustomServices(),
+    ]);
     setPendingRequests(all.filter((r) => r.status === "pending"));
+
+    if (customApproved.length > 0) {
+      setServices((prev) => {
+        const existingIds = new Set(prev.map((s) => s.id));
+        const toAdd: Service[] = customApproved
+          .filter((cs) => !existingIds.has(cs.id))
+          .map((cs) => {
+            const cat = getCategoryById(cs.categoryId);
+            return {
+              id: cs.id,
+              name: cs.name,
+              category: cat?.label ?? cs.categoryId,
+              icon: cat?.icon ?? "apps",
+              color: cat?.color ?? Colors.primary,
+              basePrice: cs.basePrice,
+              active: true,
+              isCustom: true,
+            };
+          });
+        return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
+      });
+    }
+
     setLoadingRequests(false);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadRequests();
-    }, [loadRequests])
+      loadData();
+    }, [loadData])
   );
 
   const toggleActive = (id: string) => {
@@ -314,7 +341,11 @@ export default function ServicesScreen() {
 
       {activeTab === "catalog" ? (
         <FlatList
-          data={services}
+          data={[...services].sort((a, b) => {
+            if (a.isCustom && !b.isCustom) return -1;
+            if (!a.isCustom && b.isCustom) return 1;
+            return 0;
+          })}
           keyExtractor={(i) => i.id}
           renderItem={renderService}
           contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 40 }}
