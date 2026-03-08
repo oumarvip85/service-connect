@@ -44,6 +44,7 @@ contexts/
 
 constants/
   colors.ts            # Thème Orange (#F97316) + Navy (#0F172A)
+  services-data.ts     # Source unique: 18 catégories + ~100 services (SERVICE_CATEGORIES, SERVICE_ITEMS)
 ```
 
 ## Structure des fichiers (suite)
@@ -52,7 +53,8 @@ constants/
 app/
   (client)/
     _layout.tsx          # Navigation 5 onglets client
-    index.tsx            # Accueil public (services visibles sans connexion)
+    index.tsx            # Accueil public (18 catégories visibles sans connexion)
+    services.tsx         # Liste des services d'une catégorie (/:categoryId)
     orders.tsx           # Mes commandes (auth requise)
     new-order.tsx        # Nouvelle demande en 3 étapes (auth requise)
     messages.tsx         # Chat avec prestataires (auth requise)
@@ -82,11 +84,11 @@ app/
 ## Fonctionnalités Client
 
 ### Accès public (sans connexion)
-- Voir toutes les catégories de services (Plomberie, Électricité, Ménage, Livraison, etc.)
-- Rechercher un service par nom
+- Voir les 18 catégories de services (Nettoyage, Plomberie, Électricité, Bricolage, Climatisation, Informatique, Beauté, Santé, Garde d'enfants, Cuisine, Jardinage, Déménagement, Sécurité, Construction, Automobile, Événements, Services Pro, Divers)
+- Rechercher une catégorie par nom
 - Filtrer par zone d'Abidjan
-- Voir les meilleurs prestataires (note 4.7+)
-- Clic sur "Commander" → redirection vers /login
+- Clic sur une catégorie → liste des services de la catégorie (~5-9 services par catégorie)
+- Clic sur "Réserver" → redirection vers /login
 
 ### Accès connecté (role: client)
 1. **Gestion du profil** — photo, prénom, nom, email, adresse, mot de passe

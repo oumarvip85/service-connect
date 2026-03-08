@@ -1,6 +1,6 @@
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Platform, FlatList, Image,
+  TextInput, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,29 +8,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import { router } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
+import { SERVICE_CATEGORIES } from "@/constants/services-data";
 import Colors from "@/constants/colors";
-
-const SERVICE_CATEGORIES = [
-  { id: "plomberie", label: "Plomberie", icon: "water", color: "#3B82F6", description: "Réparations, installations" },
-  { id: "electricite", label: "Électricité", icon: "flash", color: "#F59E0B", description: "Pannes, câblages" },
-  { id: "menage", label: "Ménage", icon: "sparkles", color: "#10B981", description: "Nettoyage, entretien" },
-  { id: "livraison", label: "Livraison", icon: "bicycle", color: "#EF4444", description: "Colis, courses" },
-  { id: "reparation", label: "Réparation", icon: "construct", color: "#8B5CF6", description: "Téléphones, appareils" },
-  { id: "taxi", label: "Taxi / VTC", icon: "car", color: "#06B6D4", description: "Déplacements" },
-  { id: "jardinage", label: "Jardinage", icon: "leaf", color: "#84CC16", description: "Tonte, entretien" },
-  { id: "peinture", label: "Peinture", icon: "color-palette", color: "#F97316", description: "Intérieur, extérieur" },
-  { id: "garde", label: "Garde enfant", icon: "happy", color: "#EC4899", description: "Baby-sitting" },
-  { id: "coiffure", label: "Coiffure", icon: "cut", color: "#6366F1", description: "À domicile" },
-  { id: "informatique", label: "Informatique", icon: "laptop", color: "#14B8A6", description: "Dépannage, config." },
-  { id: "demenagement", label: "Déménagement", icon: "cube", color: "#A855F7", description: "Transport d'effets" },
-];
-
-const FEATURED_PROVIDERS = [
-  { id: "p1", name: "Koné Abdoulaye", service: "Plombier", zone: "Cocody", rating: 4.9, reviews: 87, price: "5 000 FCFA/h" },
-  { id: "p2", name: "Yao Kouamé", service: "Électricien", zone: "Plateau", rating: 4.8, reviews: 63, price: "6 000 FCFA/h" },
-  { id: "p3", name: "Aminata Touré", service: "Ménagère", zone: "Marcory", rating: 5.0, reviews: 45, price: "3 500 FCFA/h" },
-  { id: "p4", name: "Ibrahim Coulibaly", service: "Livreur", zone: "Adjamé", rating: 4.7, reviews: 112, price: "1 500 FCFA" },
-];
 
 const ZONES = ["Tout Abidjan", "Cocody", "Plateau", "Yopougon", "Adjamé", "Abobo", "Marcory", "Treichville", "Koumassi", "Port-Bouet"];
 
@@ -63,17 +42,13 @@ export default function ClientHome() {
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const filtered = SERVICE_CATEGORIES.filter((s) =>
-    s.label.toLowerCase().includes(search.toLowerCase()) ||
-    s.description.toLowerCase().includes(search.toLowerCase())
+  const filtered = SERVICE_CATEGORIES.filter((c) =>
+    c.label.toLowerCase().includes(search.toLowerCase()) ||
+    c.description.toLowerCase().includes(search.toLowerCase())
   );
 
-  const handleServicePress = (cat: typeof SERVICE_CATEGORIES[0]) => {
-    if (!user) {
-      router.push("/login");
-      return;
-    }
-    router.push({ pathname: "/(client)/new-order", params: { category: cat.id, categoryLabel: cat.label } });
+  const handleCategoryPress = (catId: string) => {
+    router.push({ pathname: "/(client)/services", params: { categoryId: catId } });
   };
 
   return (
@@ -110,7 +85,7 @@ export default function ClientHome() {
             <Ionicons name="search" size={18} color="#9CA3AF" />
             <TextInput
               style={styles.searchInput}
-              placeholder="Rechercher un service..."
+              placeholder="Rechercher une catégorie..."
               placeholderTextColor="#9CA3AF"
               value={search}
               onChangeText={setSearch}
@@ -156,13 +131,17 @@ export default function ClientHome() {
           </View>
         )}
 
-        <Text style={styles.sectionTitle}>Nos services</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Nos catégories</Text>
+          <Text style={styles.sectionCount}>{filtered.length} catégorie{filtered.length > 1 ? "s" : ""}</Text>
+        </View>
+
         <View style={styles.categoriesGrid}>
           {filtered.map((cat) => (
             <TouchableOpacity
               key={cat.id}
               style={styles.catCard}
-              onPress={() => handleServicePress(cat)}
+              onPress={() => handleCategoryPress(cat.id)}
               activeOpacity={0.7}
             >
               <View style={[styles.catIcon, { backgroundColor: cat.color + "20" }]}>
@@ -174,38 +153,13 @@ export default function ClientHome() {
           ))}
         </View>
 
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Meilleurs prestataires</Text>
-          <Text style={styles.sectionSubtitle}>Notés 4.7+</Text>
-        </View>
-
-        {FEATURED_PROVIDERS.map((p) => (
-          <TouchableOpacity key={p.id} style={styles.providerCard} activeOpacity={0.8}>
-            <View style={styles.providerAvatar}>
-              <Text style={styles.providerAvatarText}>{p.name.charAt(0)}</Text>
-            </View>
-            <View style={styles.providerInfo}>
-              <Text style={styles.providerName}>{p.name}</Text>
-              <Text style={styles.providerService}>{p.service} • {p.zone}</Text>
-              <View style={styles.providerMeta}>
-                <Ionicons name="star" size={12} color="#F59E0B" />
-                <Text style={styles.providerRating}>{p.rating} ({p.reviews} avis)</Text>
-              </View>
-            </View>
-            <View style={styles.providerPriceWrap}>
-              <Text style={styles.providerPrice}>{p.price}</Text>
-              <TouchableOpacity
-                style={styles.providerBtn}
-                onPress={() => {
-                  if (!user) { router.push("/login"); return; }
-                  router.push({ pathname: "/(client)/new-order", params: { providerId: p.id } });
-                }}
-              >
-                <Text style={styles.providerBtnText}>Réserver</Text>
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        ))}
+        {filtered.length === 0 && (
+          <View style={styles.emptyState}>
+            <Ionicons name="search" size={36} color="#D1D5DB" />
+            <Text style={styles.emptyTitle}>Aucun résultat</Text>
+            <Text style={styles.emptyText}>Essayez avec un autre mot-clé</Text>
+          </View>
+        )}
 
         <View style={{ height: 24 }} />
       </ScrollView>
@@ -237,26 +191,17 @@ const styles = StyleSheet.create({
   guestBanner: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.primary + "15", borderRadius: 12, marginHorizontal: 16, marginTop: 16, padding: 12, gap: 8 },
   guestBannerText: { flex: 1, fontSize: 13, color: Colors.primary, fontWeight: "500" },
   guestBannerLink: { fontSize: 13, color: Colors.primary, fontWeight: "700" },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginHorizontal: 16, marginTop: 24, marginBottom: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: "700", color: "#1F2937", marginHorizontal: 16, marginTop: 24, marginBottom: 12 },
-  sectionSubtitle: { fontSize: 12, color: Colors.primary, fontWeight: "600" },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginHorizontal: 16, marginTop: 20, marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: "700", color: "#1F2937" },
+  sectionCount: { fontSize: 12, color: Colors.primary, fontWeight: "600" },
   categoriesGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 10 },
   catCard: { width: "30%", backgroundColor: "#FFF", borderRadius: 14, padding: 12, alignItems: "center", shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
-  catIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  catIcon: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", marginBottom: 8 },
   catLabel: { fontSize: 12, fontWeight: "700", color: "#1F2937", textAlign: "center" },
   catDesc: { fontSize: 10, color: "#6B7280", textAlign: "center", marginTop: 2 },
-  providerCard: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", marginHorizontal: 16, marginBottom: 10, borderRadius: 16, padding: 14, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
-  providerAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: Colors.primary + "20", alignItems: "center", justifyContent: "center", marginRight: 12 },
-  providerAvatarText: { fontSize: 18, fontWeight: "700", color: Colors.primary },
-  providerInfo: { flex: 1 },
-  providerName: { fontSize: 14, fontWeight: "700", color: "#1F2937" },
-  providerService: { fontSize: 12, color: "#6B7280", marginTop: 2 },
-  providerMeta: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
-  providerRating: { fontSize: 11, color: "#6B7280" },
-  providerPriceWrap: { alignItems: "flex-end", gap: 8 },
-  providerPrice: { fontSize: 11, fontWeight: "600", color: Colors.primary },
-  providerBtn: { backgroundColor: Colors.primary, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
-  providerBtnText: { fontSize: 12, fontWeight: "600", color: "#FFF" },
+  emptyState: { alignItems: "center", marginTop: 48, gap: 8 },
+  emptyTitle: { fontSize: 16, fontWeight: "700", color: "#374151" },
+  emptyText: { fontSize: 13, color: "#9CA3AF" },
   wallContainer: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
   wallCard: { backgroundColor: "#FFF", borderRadius: 20, padding: 32, alignItems: "center", gap: 12, width: "100%", maxWidth: 340 },
   wallTitle: { fontSize: 18, fontWeight: "700", color: "#1F2937" },

@@ -71,6 +71,7 @@ export default function ClientLayout() {
           tabBarIcon: ({ focused }) => <TabIcon name="person" focused={focused} label="Profil" />,
         }}
       />
+      <Tabs.Screen name="services" options={{ href: null }} />
       <Tabs.Screen name="addresses" options={{ href: null }} />
       <Tabs.Screen name="order-detail" options={{ href: null }} />
       <Tabs.Screen name="support" options={{ href: null }} />

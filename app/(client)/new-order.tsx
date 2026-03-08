@@ -12,6 +12,7 @@ import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
 import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
+import { SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
 
 const DAY_INDEX_TO_KEY: DayKey[] = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const DAY_LABELS: Record<DayKey, string> = {
@@ -37,20 +38,6 @@ const ZONE_COORDS: Record<string, { latitude: number; longitude: number }> = {
 const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const DAYS_FR = ["L", "M", "M", "J", "V", "S", "D"];
 
-const SERVICE_CATEGORIES = [
-  { id: "plomberie", label: "Plomberie", icon: "water" },
-  { id: "electricite", label: "Électricité", icon: "flash" },
-  { id: "menage", label: "Ménage", icon: "sparkles" },
-  { id: "livraison", label: "Livraison", icon: "bicycle" },
-  { id: "reparation", label: "Réparation", icon: "construct" },
-  { id: "taxi", label: "Taxi / VTC", icon: "car" },
-  { id: "jardinage", label: "Jardinage", icon: "leaf" },
-  { id: "peinture", label: "Peinture", icon: "color-palette" },
-  { id: "garde", label: "Garde enfant", icon: "happy" },
-  { id: "coiffure", label: "Coiffure", icon: "cut" },
-  { id: "informatique", label: "Informatique", icon: "laptop" },
-  { id: "demenagement", label: "Déménagement", icon: "cube" },
-];
 
 const ZONES = ["Cocody", "Plateau", "Yopougon", "Adjamé", "Abobo", "Marcory", "Treichville", "Koumassi", "Port-Bouet", "Bingerville"];
 
@@ -76,12 +63,13 @@ function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
 export default function NewOrder() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ category?: string; categoryLabel?: string }>();
+  const params = useLocalSearchParams<{ category?: string; categoryLabel?: string; serviceId?: string; serviceLabel?: string }>();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
   const [step, setStep] = useState(1);
   const [selectedCategory, setSelectedCategory] = useState(params.category || "");
   const [selectedCategoryLabel, setSelectedCategoryLabel] = useState(params.categoryLabel || "");
+  const [selectedServiceLabel, setSelectedServiceLabel] = useState(params.serviceLabel || "");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
   const [addressSuggestions, setAddressSuggestions] = useState<string[]>([]);
@@ -163,6 +151,9 @@ export default function NewOrder() {
 
   const handleContinue = () => {
     setStepError("");
+    if (step === 1) {
+      if (!selectedCategory) { setStepError("Veuillez sélectionner une catégorie de service."); return; }
+    }
     if (step === 2) {
       if (!description.trim()) { setStepError("Veuillez décrire votre besoin."); return; }
       if (!address.trim()) { setStepError("Veuillez indiquer votre adresse."); return; }
@@ -234,19 +225,40 @@ export default function NewOrder() {
       <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {step === 1 && (
           <View style={styles.stepContent}>
-            <Text style={styles.stepTitle}>Choisissez un service</Text>
-            <View style={styles.categoriesGrid}>
-              {SERVICE_CATEGORIES.map((cat) => (
+            <Text style={styles.stepTitle}>
+              {selectedServiceLabel ? "Service sélectionné" : "Choisissez une catégorie"}
+            </Text>
+            {selectedServiceLabel ? (
+              <View style={styles.serviceConfirmCard}>
+                <View style={[styles.serviceConfirmIcon, { backgroundColor: (getCategoryById(selectedCategory)?.color ?? Colors.primary) + "20" }]}>
+                  <Ionicons name={(getCategoryById(selectedCategory)?.icon ?? "apps") as any} size={32} color={getCategoryById(selectedCategory)?.color ?? Colors.primary} />
+                </View>
+                <Text style={styles.serviceConfirmCategory}>{selectedCategoryLabel}</Text>
+                <Text style={styles.serviceConfirmName}>{selectedServiceLabel}</Text>
                 <TouchableOpacity
-                  key={cat.id}
-                  style={[styles.catCard, selectedCategory === cat.id && styles.catCardActive]}
-                  onPress={() => { setSelectedCategory(cat.id); setSelectedCategoryLabel(cat.label); }}
+                  style={styles.serviceChangeBtn}
+                  onPress={() => router.back()}
                 >
-                  <Ionicons name={cat.icon as any} size={24} color={selectedCategory === cat.id ? "#FFF" : Colors.primary} />
-                  <Text style={[styles.catLabel, selectedCategory === cat.id && styles.catLabelActive]}>{cat.label}</Text>
+                  <Ionicons name="arrow-back" size={16} color={Colors.primary} />
+                  <Text style={styles.serviceChangeBtnText}>Changer de prestation</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
+              </View>
+            ) : (
+              <>
+                <View style={styles.categoriesGrid}>
+                  {SERVICE_CATEGORIES.map((cat) => (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[styles.catCard, selectedCategory === cat.id && { backgroundColor: cat.color }]}
+                      onPress={() => { setSelectedCategory(cat.id); setSelectedCategoryLabel(cat.label); setSelectedServiceLabel(""); }}
+                    >
+                      <Ionicons name={cat.icon as any} size={22} color={selectedCategory === cat.id ? "#FFF" : cat.color} />
+                      <Text style={[styles.catLabel, selectedCategory === cat.id && styles.catLabelActive]}>{cat.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
           </View>
         )}
 
@@ -651,4 +663,10 @@ const styles = StyleSheet.create({
   availAlertTextOk: { color: "#065F46" },
   availAlertTextWarn: { color: "#92400E" },
   availAlertTextOff: { color: "#991B1B" },
+  serviceConfirmCard: { backgroundColor: "#FFF", borderRadius: 20, padding: 24, alignItems: "center", marginHorizontal: 4, gap: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
+  serviceConfirmIcon: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  serviceConfirmCategory: { fontSize: 13, fontWeight: "600", color: "#6B7280", textTransform: "uppercase", letterSpacing: 0.8 },
+  serviceConfirmName: { fontSize: 20, fontWeight: "700", color: "#1F2937", textAlign: "center" },
+  serviceChangeBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, borderWidth: 1.5, borderColor: Colors.primary, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 16 },
+  serviceChangeBtnText: { fontSize: 14, fontWeight: "600", color: Colors.primary },
 });

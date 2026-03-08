@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
+import { SERVICE_ITEMS, getCategoryById } from "@/constants/services-data";
 
 interface Service {
   id: string;
@@ -29,17 +30,20 @@ interface Service {
   orders: number;
 }
 
-const INITIAL_SERVICES: Service[] = [
-  { id: "s1", name: "Plomberie", category: "Maison", icon: "water", color: "#3B82F6", basePrice: "10 000", active: true, providers: 12, orders: 145 },
-  { id: "s2", name: "Électricité", category: "Maison", icon: "flash", color: "#F59E0B", basePrice: "12 000", active: true, providers: 8, orders: 98 },
-  { id: "s3", name: "Ménage", category: "Maison", icon: "sparkles", color: "#10B981", basePrice: "8 000", active: true, providers: 25, orders: 312 },
-  { id: "s4", name: "Livraison", category: "Transport", icon: "bicycle", color: "#8B5CF6", basePrice: "2 000", active: true, providers: 34, orders: 456 },
-  { id: "s5", name: "Taxi", category: "Transport", icon: "car", color: "#EC4899", basePrice: "1 500", active: true, providers: 18, orders: 234 },
-  { id: "s6", name: "Réparation TV", category: "Électronique", icon: "tv", color: "#06B6D4", basePrice: "15 000", active: true, providers: 6, orders: 67 },
-  { id: "s7", name: "Jardinage", category: "Maison", icon: "leaf", color: "#22C55E", basePrice: "6 000", active: false, providers: 4, orders: 23 },
-  { id: "s8", name: "Peinture", category: "BTP", icon: "brush", color: "#F97316", basePrice: "20 000", active: true, providers: 9, orders: 55 },
-  { id: "s9", name: "Sécurité", category: "Sécurité", icon: "shield", color: "#64748B", basePrice: "50 000", active: false, providers: 2, orders: 8 },
-];
+const INITIAL_SERVICES: Service[] = SERVICE_ITEMS.map((item) => {
+  const cat = getCategoryById(item.categoryId);
+  return {
+    id: item.id,
+    name: item.name,
+    category: cat?.label ?? item.categoryId,
+    icon: cat?.icon ?? "apps",
+    color: cat?.color ?? Colors.primary,
+    basePrice: item.basePrice,
+    active: true,
+    providers: 0,
+    orders: 0,
+  };
+});
 
 export default function ServicesScreen() {
   const insets = useSafeAreaInsets();
