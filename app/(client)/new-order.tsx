@@ -8,6 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { saveOrder, ServiceOrder } from "@/lib/orders";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
@@ -258,7 +259,35 @@ export default function NewOrder() {
     setStepError("");
     if (!paymentMode) { setStepError("Veuillez choisir un mode de paiement."); return; }
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      const now = new Date();
+      const id = now.getTime().toString() + Math.random().toString(36).substr(2, 9);
+      const selectedProvider = matchingProviders.find((p) => p.id === selectedProviderId);
+      const order: ServiceOrder = {
+        id,
+        clientId: user!.id,
+        clientName: `${user!.firstName} ${user!.lastName}`,
+        clientPhone: (user as any).phone,
+        serviceCategory: selectedCategory,
+        categoryLabel: selectedCategoryLabel,
+        serviceName: selectedServiceLabel || undefined,
+        description,
+        address,
+        zone: selectedZone,
+        scheduledDate: scheduledDate || undefined,
+        scheduledTime: scheduledTime || undefined,
+        paymentMode,
+        status: "pending",
+        createdAt: now.toISOString(),
+        selectedProviderId: selectedProviderId || undefined,
+        selectedProviderName: selectedProvider?.name || undefined,
+      };
+      await saveOrder(order);
+    } catch {
+      setStepError("Erreur lors de l'envoi. Veuillez réessayer.");
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(false);
     setSubmitted(true);
   };

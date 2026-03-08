@@ -1,33 +1,17 @@
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity, Platform,
+  View, Text, StyleSheet, FlatList, TouchableOpacity, Platform, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useState } from "react";
-import { router } from "expo-router";
+import { useState, useCallback } from "react";
+import { router, useFocusEffect } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
+import { ServiceOrder, OrderStatus, getOrdersByClient, formatRelativeTime, formatPaymentMode } from "@/lib/orders";
 
-export type OrderStatus = "pending" | "accepted" | "en_route" | "in_progress" | "completed" | "cancelled";
-
-export interface ServiceOrder {
-  id: string;
-  clientId: string;
-  serviceCategory: string;
-  categoryLabel: string;
-  description: string;
-  address: string;
-  zone: string;
-  scheduledTime: string;
-  estimatedPrice: string;
-  status: OrderStatus;
-  createdAt: string;
-  providerName?: string;
-  providerPhone?: string;
-  rating?: number;
-}
+export type { OrderStatus, ServiceOrder };
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: string; bg: string }> = {
   pending: { label: "En attente", color: "#F59E0B", icon: "time", bg: "#FEF3C7" },
@@ -37,53 +21,6 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: s
   completed: { label: "Terminé", color: "#6B7280", icon: "checkmark-done-circle", bg: "#F3F4F6" },
   cancelled: { label: "Annulé", color: "#EF4444", icon: "close-circle", bg: "#FEE2E2" },
 };
-
-const MOCK_ORDERS: ServiceOrder[] = [
-  {
-    id: "o1",
-    clientId: "demo",
-    serviceCategory: "plomberie",
-    categoryLabel: "Plomberie",
-    description: "Fuite d'eau sous l'évier de la cuisine",
-    address: "Riviera 3, Cocody",
-    zone: "Cocody",
-    scheduledTime: "2026-03-08 14:00",
-    estimatedPrice: "15 000 FCFA",
-    status: "in_progress",
-    createdAt: "2026-03-08 09:30",
-    providerName: "Koné Abdoulaye",
-    providerPhone: "+225 07 12 34 56",
-  },
-  {
-    id: "o2",
-    clientId: "demo",
-    serviceCategory: "menage",
-    categoryLabel: "Ménage",
-    description: "Nettoyage complet de l'appartement 3 pièces",
-    address: "Marcory Zone 4",
-    zone: "Marcory",
-    scheduledTime: "2026-03-06 08:00",
-    estimatedPrice: "12 000 FCFA",
-    status: "completed",
-    createdAt: "2026-03-05 18:00",
-    providerName: "Aminata Touré",
-    providerPhone: "+225 05 98 76 54",
-    rating: 5,
-  },
-  {
-    id: "o3",
-    clientId: "demo",
-    serviceCategory: "livraison",
-    categoryLabel: "Livraison",
-    description: "Livraison de colis urgent — Adjamé → Treichville",
-    address: "Treichville, Rue 12",
-    zone: "Treichville",
-    scheduledTime: "2026-03-08 16:30",
-    estimatedPrice: "3 500 FCFA",
-    status: "pending",
-    createdAt: "2026-03-08 11:00",
-  },
-];
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "Toutes" },
@@ -97,6 +34,19 @@ export default function Orders() {
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState("all");
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const [orders, setOrders] = useState<ServiceOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) return;
+      setLoading(true);
+      getOrdersByClient(user.id).then((data) => {
+        setOrders(data);
+        setLoading(false);
+      });
+    }, [user?.id])
+  );
 
   if (!user) {
     return (
@@ -109,7 +59,7 @@ export default function Orders() {
     );
   }
 
-  const filtered = MOCK_ORDERS.filter((o) => {
+  const filtered = orders.filter((o) => {
     if (filter === "all") return true;
     if (filter === "active") return ["pending", "accepted", "en_route", "in_progress"].includes(o.status);
     if (filter === "completed") return o.status === "completed";
@@ -121,7 +71,7 @@ export default function Orders() {
     <View style={styles.container}>
       <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 12 }]}>
         <Text style={styles.headerTitle}>Mes commandes</Text>
-        <Text style={styles.headerSub}>{MOCK_ORDERS.length} commande(s)</Text>
+        <Text style={styles.headerSub}>{orders.length} commande(s)</Text>
       </LinearGradient>
 
       <View style={styles.filterRow}>
@@ -136,74 +86,94 @@ export default function Orders() {
         ))}
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Ionicons name="receipt-outline" size={48} color="#D1D5DB" />
-            <Text style={styles.emptyText}>Aucune commande</Text>
-          </View>
-        }
-        renderItem={({ item }) => {
-          const cfg = STATUS_CONFIG[item.status];
-          return (
-            <TouchableOpacity
-              style={styles.orderCard}
-              activeOpacity={0.8}
-              onPress={() => router.push({ pathname: "/(client)/order-detail", params: { orderId: item.id } })}
-            >
-              <View style={styles.orderHeader}>
-                <View style={styles.orderCategoryBadge}>
-                  <Ionicons name="briefcase" size={14} color={Colors.primary} />
-                  <Text style={styles.orderCategory}>{item.categoryLabel}</Text>
-                </View>
-                <View style={[styles.statusBadge, { backgroundColor: cfg.bg }]}>
-                  <Ionicons name={cfg.icon as any} size={12} color={cfg.color} />
-                  <Text style={[styles.statusText, { color: cfg.color }]}>{cfg.label}</Text>
-                </View>
-              </View>
-
-              <Text style={styles.orderDesc} numberOfLines={2}>{item.description}</Text>
-
-              <View style={styles.orderMeta}>
-                <View style={styles.orderMetaItem}>
-                  <Ionicons name="location-outline" size={13} color="#6B7280" />
-                  <Text style={styles.orderMetaText}>{item.zone}</Text>
-                </View>
-                <View style={styles.orderMetaItem}>
-                  <Ionicons name="calendar-outline" size={13} color="#6B7280" />
-                  <Text style={styles.orderMetaText}>{item.scheduledTime}</Text>
-                </View>
-              </View>
-
-              <View style={styles.orderFooter}>
-                <Text style={styles.orderPrice}>{item.estimatedPrice}</Text>
-                {item.providerName && (
-                  <Text style={styles.orderProvider}>{item.providerName}</Text>
-                )}
-                {item.status === "completed" && !item.rating && (
-                  <TouchableOpacity
-                    style={styles.rateBtn}
-                    onPress={() => router.push({ pathname: "/(client)/review", params: { orderId: item.id } })}
-                  >
-                    <Ionicons name="star-outline" size={13} color={Colors.primary} />
-                    <Text style={styles.rateBtnText}>Évaluer</Text>
-                  </TouchableOpacity>
-                )}
-                {item.rating && (
-                  <View style={styles.ratedBadge}>
-                    <Ionicons name="star" size={12} color="#F59E0B" />
-                    <Text style={styles.ratedText}>{item.rating}/5</Text>
+      {loading ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <Ionicons name="receipt-outline" size={48} color="#D1D5DB" />
+              <Text style={styles.emptyText}>Aucune commande</Text>
+              <TouchableOpacity style={styles.newOrderBtn} onPress={() => router.push("/(client)/new-order")}>
+                <Text style={styles.newOrderBtnText}>Passer une commande</Text>
+              </TouchableOpacity>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const cfg = STATUS_CONFIG[item.status];
+            return (
+              <TouchableOpacity
+                style={styles.orderCard}
+                activeOpacity={0.8}
+                onPress={() => router.push({ pathname: "/(client)/order-detail", params: { orderId: item.id } })}
+              >
+                <View style={styles.orderHeader}>
+                  <View style={styles.orderCategoryBadge}>
+                    <Ionicons name="briefcase" size={14} color={Colors.primary} />
+                    <Text style={styles.orderCategory}>{item.categoryLabel}</Text>
                   </View>
-                )}
-              </View>
-            </TouchableOpacity>
-          );
-        }}
-      />
+                  <View style={[styles.statusBadge, { backgroundColor: cfg.bg }]}>
+                    <Ionicons name={cfg.icon as any} size={12} color={cfg.color} />
+                    <Text style={[styles.statusText, { color: cfg.color }]}>{cfg.label}</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.orderDesc} numberOfLines={2}>{item.description}</Text>
+
+                <View style={styles.orderMeta}>
+                  <View style={styles.orderMetaItem}>
+                    <Ionicons name="location-outline" size={13} color="#6B7280" />
+                    <Text style={styles.orderMetaText}>{item.zone}</Text>
+                  </View>
+                  <View style={styles.orderMetaItem}>
+                    <Ionicons name="time-outline" size={13} color="#6B7280" />
+                    <Text style={styles.orderMetaText}>{formatRelativeTime(item.createdAt)}</Text>
+                  </View>
+                  {(item.scheduledDate || item.scheduledTime) && (
+                    <View style={styles.orderMetaItem}>
+                      <Ionicons name="calendar-outline" size={13} color="#6B7280" />
+                      <Text style={styles.orderMetaText}>{item.scheduledDate} {item.scheduledTime}</Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.orderFooter}>
+                  <View style={styles.orderPaymentRow}>
+                    <Ionicons name="card-outline" size={12} color="#6B7280" />
+                    <Text style={styles.orderPayment}>{formatPaymentMode(item.paymentMode)}</Text>
+                  </View>
+                  {item.providerName ? (
+                    <Text style={styles.orderProvider}>{item.providerName}</Text>
+                  ) : item.selectedProviderName ? (
+                    <Text style={styles.orderProvider}>Demandé : {item.selectedProviderName}</Text>
+                  ) : null}
+                  {item.status === "completed" && !item.rating && (
+                    <TouchableOpacity
+                      style={styles.rateBtn}
+                      onPress={() => router.push({ pathname: "/(client)/review", params: { orderId: item.id } })}
+                    >
+                      <Ionicons name="star-outline" size={13} color={Colors.primary} />
+                      <Text style={styles.rateBtnText}>Évaluer</Text>
+                    </TouchableOpacity>
+                  )}
+                  {!!item.rating && (
+                    <View style={styles.ratedBadge}>
+                      <Ionicons name="star" size={12} color="#F59E0B" />
+                      <Text style={styles.ratedText}>{item.rating}/5</Text>
+                    </View>
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -219,6 +189,7 @@ const styles = StyleSheet.create({
   filterText: { fontSize: 13, fontWeight: "600", color: "#6B7280" },
   filterTextActive: { color: "#FFF" },
   list: { padding: 16, gap: 12 },
+  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
   orderCard: { backgroundColor: "#FFF", borderRadius: 16, padding: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   orderHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   orderCategoryBadge: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: Colors.primary + "15", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
@@ -226,11 +197,12 @@ const styles = StyleSheet.create({
   statusBadge: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   statusText: { fontSize: 11, fontWeight: "700" },
   orderDesc: { fontSize: 14, color: "#374151", marginBottom: 10, lineHeight: 20 },
-  orderMeta: { flexDirection: "row", gap: 16, marginBottom: 10 },
+  orderMeta: { flexDirection: "row", gap: 12, marginBottom: 10, flexWrap: "wrap" },
   orderMetaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   orderMetaText: { fontSize: 12, color: "#6B7280" },
-  orderFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#F3F4F6", paddingTop: 10 },
-  orderPrice: { fontSize: 15, fontWeight: "700", color: Colors.primary },
+  orderFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#F3F4F6", paddingTop: 10, flexWrap: "wrap", gap: 6 },
+  orderPaymentRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  orderPayment: { fontSize: 12, color: "#6B7280" },
   orderProvider: { fontSize: 12, color: "#6B7280", fontStyle: "italic" },
   rateBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: Colors.primary, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   rateBtnText: { fontSize: 12, fontWeight: "600", color: Colors.primary },
@@ -238,4 +210,6 @@ const styles = StyleSheet.create({
   ratedText: { fontSize: 12, color: "#F59E0B", fontWeight: "600" },
   emptyWrap: { alignItems: "center", paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 15, color: "#9CA3AF" },
+  newOrderBtn: { marginTop: 8, backgroundColor: Colors.primary, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 },
+  newOrderBtnText: { color: "#FFF", fontWeight: "600", fontSize: 14 },
 });

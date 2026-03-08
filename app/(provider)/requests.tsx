@@ -1,77 +1,134 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, Alert,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import { useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
+import { useAuth } from "@/contexts/AuthContext";
+import {
+  ServiceOrder,
+  getPendingOrdersForProvider,
+  getAcceptedOrdersForProvider,
+  getRefusedOrdersForProvider,
+  updateOrder,
+  formatRelativeTime,
+  formatPaymentMode,
+} from "@/lib/orders";
 
-type RequestStatus = "pending" | "accepted" | "refused";
+type FilterKey = "all" | "pending" | "accepted" | "refused";
 
-interface ServiceRequest {
-  id: string;
-  client: string;
-  service: string;
-  zone: string;
-  address: string;
-  price: string;
-  description: string;
-  time: string;
-  phone: string;
-  urgent: boolean;
-  status: RequestStatus;
-}
-
-const INITIAL_REQUESTS: ServiceRequest[] = [
-  { id: "1", client: "Aïcha Kouamé", service: "Plomberie", zone: "Cocody", address: "Cocody Riviera 3, Villa 45", price: "15 000 FCFA", description: "Fuite d'eau sous l'évier de la cuisine. Besoin urgent.", time: "Il y a 5 min", phone: "+225 07 12 34 56", urgent: true, status: "pending" },
-  { id: "2", client: "Jean-Paul N'Goran", service: "Plomberie", zone: "Plateau", address: "Plateau, Tour Nuvole, Apt 4B", price: "20 000 FCFA", description: "Remplacement d'un robinet et débouchage d'un WC.", time: "Il y a 12 min", phone: "+225 05 98 76 54", urgent: false, status: "pending" },
-  { id: "3", client: "Fatou Diallo", service: "Plomberie", zone: "Marcory", address: "Marcory Zone 4, Rue 18", price: "10 000 FCFA", description: "Chauffe-eau qui ne fonctionne plus depuis hier.", time: "Il y a 1h", phone: "+225 07 44 22 11", urgent: false, status: "pending" },
-  { id: "4", client: "Kofi Asante", service: "Plomberie", zone: "Yopougon", address: "Yopougon Selmer, Bloc 3", price: "25 000 FCFA", description: "Installation complète d'une nouvelle salle de bain.", time: "Il y a 2h", phone: "+225 01 23 45 67", urgent: false, status: "accepted" },
-  { id: "5", client: "Marie Bamba", service: "Plomberie", zone: "Abobo", address: "Abobo Sogefia, Apt 12", price: "8 000 FCFA", description: "Petite fuite au niveau du compteur d'eau.", time: "Il y a 3h", phone: "+225 07 77 88 99", urgent: false, status: "refused" },
+const FILTERS: { label: string; value: FilterKey }[] = [
+  { label: "Toutes", value: "all" },
+  { label: "En attente", value: "pending" },
+  { label: "Acceptées", value: "accepted" },
+  { label: "Refusées", value: "refused" },
 ];
+
+const STATUS_COLORS: Record<string, string> = {
+  pending: Colors.warning,
+  accepted: Colors.success,
+  refused: Colors.error,
+  en_route: Colors.primary,
+  in_progress: "#10B981",
+  completed: "#6B7280",
+  cancelled: Colors.error,
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "En attente",
+  accepted: "Acceptée",
+  refused: "Refusée",
+  en_route: "En route",
+  in_progress: "En cours",
+  completed: "Terminée",
+  cancelled: "Annulée",
+};
+
+function getProviderCategoryIds(providerProfile: any): string[] {
+  const ids = new Set<string>();
+  if (providerProfile?.services) {
+    providerProfile.services.forEach((s: any) => ids.add(s.categoryId));
+  }
+  if (providerProfile?.serviceCategory) ids.add(providerProfile.serviceCategory);
+  return Array.from(ids);
+}
 
 export default function RequestsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const [requests, setRequests] = useState<ServiceRequest[]>(INITIAL_REQUESTS);
-  const [filter, setFilter] = useState<"all" | RequestStatus>("all");
+  const { user, providerProfile } = useAuth();
+
+  const [pending, setPending] = useState<ServiceOrder[]>([]);
+  const [accepted, setAccepted] = useState<ServiceOrder[]>([]);
+  const [refused, setRefused] = useState<ServiceOrder[]>([]);
+  const [filter, setFilter] = useState<FilterKey>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const filtered = requests.filter((r) => filter === "all" || r.status === filter);
-  const pendingCount = requests.filter((r) => r.status === "pending").length;
+  const loadData = useCallback(() => {
+    if (!user) return;
+    setLoading(true);
+    const categoryIds = getProviderCategoryIds(providerProfile);
+    Promise.all([
+      getPendingOrdersForProvider(user.id, categoryIds),
+      getAcceptedOrdersForProvider(user.id),
+      getRefusedOrdersForProvider(user.id),
+    ]).then(([pend, acc, ref]) => {
+      setPending(pend);
+      setAccepted(acc);
+      setRefused(ref);
+      setLoading(false);
+    });
+  }, [user?.id, providerProfile]);
 
-  const handleAccept = (id: string) => {
+  useFocusEffect(loadData);
+
+  const handleAccept = (order: ServiceOrder) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setRequests((prev) => prev.map((r) => r.id === id ? { ...r, status: "accepted" } : r));
-    setExpanded(null);
+    updateOrder(order.id, {
+      status: "accepted",
+      providerId: user!.id,
+      providerName: `${user!.firstName} ${user!.lastName}`,
+    }).then(() => {
+      loadData();
+      setExpanded(null);
+    });
   };
 
-  const handleRefuse = (id: string) => {
+  const handleRefuse = (order: ServiceOrder) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    setRequests((prev) => prev.map((r) => r.id === id ? { ...r, status: "refused" } : r));
-    setExpanded(null);
+    const refusedBy = [...(order.refusedBy ?? []), user!.id];
+    updateOrder(order.id, { refusedBy }).then(() => {
+      loadData();
+      setExpanded(null);
+    });
   };
 
-  const FILTERS: { label: string; value: "all" | RequestStatus }[] = [
-    { label: "Toutes", value: "all" },
-    { label: "En attente", value: "pending" },
-    { label: "Acceptées", value: "accepted" },
-    { label: "Refusées", value: "refused" },
-  ];
-
-  const STATUS_COLORS: Record<RequestStatus, string> = {
-    pending: Colors.warning,
-    accepted: Colors.success,
-    refused: Colors.error,
+  const getDisplayStatus = (order: ServiceOrder): string => {
+    if (order.refusedBy?.includes(user?.id ?? "")) return "refused";
+    return order.status;
   };
 
-  const STATUS_LABELS: Record<RequestStatus, string> = {
-    pending: "En attente",
-    accepted: "Acceptée",
-    refused: "Refusée",
-  };
+  const allOrders: ServiceOrder[] = (() => {
+    const seen = new Set<string>();
+    const result: ServiceOrder[] = [];
+    [...pending, ...accepted, ...refused].forEach((o) => {
+      if (!seen.has(o.id)) { seen.add(o.id); result.push(o); }
+    });
+    return result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  })();
+
+  const filtered: ServiceOrder[] =
+    filter === "all" ? allOrders
+    : filter === "pending" ? pending
+    : filter === "accepted" ? accepted
+    : refused;
+
+  const pendingCount = pending.length;
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.light.background }}>
@@ -81,9 +138,11 @@ export default function RequestsScreen() {
             <Text style={styles.headerTitle}>Demandes</Text>
             {pendingCount > 0 && <Text style={styles.headerSub}>{pendingCount} demande(s) en attente</Text>}
           </View>
-          <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>{pendingCount}</Text>
-          </View>
+          {pendingCount > 0 && (
+            <View style={styles.headerBadge}>
+              <Text style={styles.headerBadgeText}>{pendingCount}</Text>
+            </View>
+          )}
         </View>
       </LinearGradient>
 
@@ -95,77 +154,117 @@ export default function RequestsScreen() {
         ))}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
-        {filtered.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Ionicons name="notifications-off-outline" size={48} color={Colors.light.textTertiary} />
-            <Text style={styles.emptyTitle}>Aucune demande</Text>
-            <Text style={styles.emptyText}>Aucune demande pour ce filtre</Text>
-          </View>
-        ) : filtered.map((req) => (
-          <Pressable key={req.id} style={styles.requestCard} onPress={() => setExpanded(expanded === req.id ? null : req.id)}>
-            {req.urgent && req.status === "pending" && (
-              <View style={styles.urgentBadge}>
-                <Ionicons name="flash" size={11} color="#fff" />
-                <Text style={styles.urgentText}>URGENT</Text>
-              </View>
-            )}
-
-            <View style={styles.cardHeader}>
-              <View style={styles.clientAvatar}>
-                <Text style={styles.clientAvatarText}>{req.client[0]}</Text>
-              </View>
-              <View style={styles.cardInfo}>
-                <Text style={styles.clientName}>{req.client}</Text>
-                <Text style={styles.cardService}>{req.service} · {req.zone}</Text>
-                <Text style={styles.cardTime}>{req.time}</Text>
-              </View>
-              <View style={styles.cardRight}>
-                <Text style={styles.cardPrice}>{req.price}</Text>
-                <View style={[styles.statusPill, { backgroundColor: STATUS_COLORS[req.status] + "20" }]}>
-                  <Text style={[styles.statusPillText, { color: STATUS_COLORS[req.status] }]}>{STATUS_LABELS[req.status]}</Text>
-                </View>
-              </View>
+      {loading ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
+          {filtered.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="notifications-off-outline" size={48} color={Colors.light.textTertiary} />
+              <Text style={styles.emptyTitle}>Aucune demande</Text>
+              <Text style={styles.emptyText}>
+                {filter === "pending"
+                  ? "Aucune nouvelle demande pour l'instant"
+                  : filter === "accepted"
+                  ? "Vous n'avez accepté aucune demande"
+                  : filter === "refused"
+                  ? "Vous n'avez refusé aucune demande"
+                  : "Aucune demande pour l'instant"}
+              </Text>
             </View>
+          ) : (
+            filtered.map((order) => {
+              const displayStatus = getDisplayStatus(order);
+              const statusColor = STATUS_COLORS[displayStatus] ?? Colors.primary;
+              const statusLabel = STATUS_LABELS[displayStatus] ?? displayStatus;
+              const clientInitial = order.clientName ? order.clientName[0].toUpperCase() : "?";
+              const isPending = order.status === "pending" && !order.refusedBy?.includes(user?.id ?? "");
 
-            {expanded === req.id && (
-              <View style={styles.expandedContent}>
-                <View style={styles.infoRow}>
-                  <Ionicons name="location-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.infoText}>{req.address}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Ionicons name="call-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.infoText}>{req.phone}</Text>
-                </View>
-                <View style={styles.descBox}>
-                  <Text style={styles.descLabel}>Description</Text>
-                  <Text style={styles.descText}>{req.description}</Text>
-                </View>
+              return (
+                <Pressable key={order.id} style={styles.requestCard} onPress={() => setExpanded(expanded === order.id ? null : order.id)}>
+                  {isPending && (
+                    <View style={styles.newBadge}>
+                      <Ionicons name="flash" size={11} color="#fff" />
+                      <Text style={styles.newBadgeText}>NOUVEAU</Text>
+                    </View>
+                  )}
 
-                {req.status === "pending" && (
-                  <View style={styles.actionRow}>
-                    <Pressable style={styles.refuseBtn} onPress={() => handleRefuse(req.id)}>
-                      <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
-                      <Text style={styles.refuseBtnText}>Refuser</Text>
-                    </Pressable>
-                    <Pressable style={styles.acceptBtn} onPress={() => handleAccept(req.id)}>
-                      <LinearGradient colors={[Colors.primary, Colors.primaryDark]} style={styles.acceptBtnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                        <Ionicons name="checkmark-circle-outline" size={18} color="#fff" />
-                        <Text style={styles.acceptBtnText}>Accepter</Text>
-                      </LinearGradient>
-                    </Pressable>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.clientAvatar}>
+                      <Text style={styles.clientAvatarText}>{clientInitial}</Text>
+                    </View>
+                    <View style={styles.cardInfo}>
+                      <Text style={styles.clientName}>{order.clientName}</Text>
+                      <Text style={styles.cardService}>{order.categoryLabel} · {order.zone}</Text>
+                      <Text style={styles.cardTime}>{formatRelativeTime(order.createdAt)}</Text>
+                    </View>
+                    <View style={styles.cardRight}>
+                      <View style={[styles.statusPill, { backgroundColor: statusColor + "20" }]}>
+                        <Text style={[styles.statusPillText, { color: statusColor }]}>{statusLabel}</Text>
+                      </View>
+                      {order.selectedProviderName && order.selectedProviderName === `${user?.firstName} ${user?.lastName}` && (
+                        <View style={styles.chosenBadge}>
+                          <Text style={styles.chosenBadgeText}>Choisi</Text>
+                        </View>
+                      )}
+                    </View>
                   </View>
-                )}
-              </View>
-            )}
 
-            <View style={styles.expandIcon}>
-              <Ionicons name={expanded === req.id ? "chevron-up" : "chevron-down"} size={16} color={Colors.light.textTertiary} />
-            </View>
-          </Pressable>
-        ))}
-      </ScrollView>
+                  {expanded === order.id && (
+                    <View style={styles.expandedContent}>
+                      <View style={styles.infoRow}>
+                        <Ionicons name="location-outline" size={16} color={Colors.primary} />
+                        <Text style={styles.infoText}>{order.address}</Text>
+                      </View>
+                      {order.clientPhone && (
+                        <View style={styles.infoRow}>
+                          <Ionicons name="call-outline" size={16} color={Colors.primary} />
+                          <Text style={styles.infoText}>{order.clientPhone}</Text>
+                        </View>
+                      )}
+                      {(order.scheduledDate || order.scheduledTime) && (
+                        <View style={styles.infoRow}>
+                          <Ionicons name="calendar-outline" size={16} color={Colors.primary} />
+                          <Text style={styles.infoText}>{order.scheduledDate} {order.scheduledTime}</Text>
+                        </View>
+                      )}
+                      <View style={styles.infoRow}>
+                        <Ionicons name="card-outline" size={16} color={Colors.primary} />
+                        <Text style={styles.infoText}>{formatPaymentMode(order.paymentMode)}</Text>
+                      </View>
+                      <View style={styles.descBox}>
+                        <Text style={styles.descLabel}>Description</Text>
+                        <Text style={styles.descText}>{order.description}</Text>
+                      </View>
+
+                      {isPending && (
+                        <View style={styles.actionRow}>
+                          <Pressable style={styles.refuseBtn} onPress={() => handleRefuse(order)}>
+                            <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
+                            <Text style={styles.refuseBtnText}>Refuser</Text>
+                          </Pressable>
+                          <Pressable style={styles.acceptBtn} onPress={() => handleAccept(order)}>
+                            <LinearGradient colors={[Colors.primary, Colors.primaryDark]} style={styles.acceptBtnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                              <Ionicons name="checkmark-circle-outline" size={18} color="#fff" />
+                              <Text style={styles.acceptBtnText}>Accepter</Text>
+                            </LinearGradient>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  <View style={styles.expandIcon}>
+                    <Ionicons name={expanded === order.id ? "chevron-up" : "chevron-down"} size={16} color={Colors.light.textTertiary} />
+                  </View>
+                </Pressable>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -182,13 +281,16 @@ const styles = StyleSheet.create({
   filterChipActive: { backgroundColor: Colors.primary },
   filterText: { fontSize: 13, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
   filterTextActive: { color: "#fff", fontFamily: "Inter_700Bold" },
+  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
   content: { paddingHorizontal: 16, gap: 12 },
   emptyState: { paddingVertical: 60, alignItems: "center", gap: 12 },
   emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold", color: Colors.light.text },
-  emptyText: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
+  emptyText: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular", textAlign: "center" },
   requestCard: { backgroundColor: "#fff", borderRadius: 16, padding: 14, borderWidth: 1.5, borderColor: Colors.light.border, gap: 12 },
-  urgentBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.error, alignSelf: "flex-start", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  urgentText: { fontSize: 10, fontFamily: "Inter_700Bold", color: "#fff", letterSpacing: 0.5 },
+  newBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.primary, alignSelf: "flex-start", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  newBadgeText: { fontSize: 10, fontFamily: "Inter_700Bold", color: "#fff", letterSpacing: 0.5 },
+  chosenBadge: { backgroundColor: Colors.success + "20", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  chosenBadgeText: { fontSize: 10, fontFamily: "Inter_600SemiBold", color: Colors.success },
   cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   clientAvatar: { width: 44, height: 44, borderRadius: 14, backgroundColor: Colors.primary + "20", alignItems: "center", justifyContent: "center" },
   clientAvatarText: { fontSize: 18, fontFamily: "Inter_700Bold", color: Colors.primary },
@@ -197,12 +299,11 @@ const styles = StyleSheet.create({
   cardService: { fontSize: 13, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
   cardTime: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
   cardRight: { alignItems: "flex-end", gap: 6 },
-  cardPrice: { fontSize: 14, fontFamily: "Inter_700Bold", color: Colors.primary },
   statusPill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   statusPillText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
   expandedContent: { gap: 10, paddingTop: 4, borderTopWidth: 1, borderTopColor: Colors.light.border },
   infoRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  infoText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular" },
+  infoText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", flex: 1 },
   descBox: { backgroundColor: Colors.light.background, borderRadius: 10, padding: 12, gap: 4 },
   descLabel: { fontSize: 11, color: Colors.light.textTertiary, fontFamily: "Inter_600SemiBold", textTransform: "uppercase" },
   descText: { fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular", lineHeight: 20 },
