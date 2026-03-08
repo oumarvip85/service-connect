@@ -26,6 +26,7 @@ export interface ServiceOrder {
   providerPhone?: string;
   refusedBy?: string[];
   rating?: number;
+  price?: number;
 }
 
 const KEY = "@alloservice_orders";

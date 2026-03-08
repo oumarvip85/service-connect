@@ -26,16 +26,6 @@ interface Review {
   flagged: boolean;
 }
 
-const REVIEWS: Review[] = [
-  { id: "r1", client: "Konan Yao", provider: "Ibrahim Sanogo", service: "Électricité", rating: 5, comment: "Excellent travail, très professionnel et rapide !", date: "07 Mar 2025", flagged: false },
-  { id: "r2", client: "Aminata Diallo", provider: "Marie-Thérèse Brou", service: "Ménage", rating: 4, comment: "Bon service, la maison est très propre. Je recommande.", date: "06 Mar 2025", flagged: false },
-  { id: "r3", client: "Jean Kouassi", provider: "Moussa Bakayoko", service: "Livraison", rating: 2, comment: "Trop long ! J'ai attendu 3 heures. Inadmissible.", date: "06 Mar 2025", flagged: true },
-  { id: "r4", client: "Fatou Traoré", provider: "Jean-Baptiste Kouassi", service: "Réparation TV", rating: 5, comment: "Parfait ! Mon téléviseur fonctionne à nouveau.", date: "05 Mar 2025", flagged: false },
-  { id: "r5", client: "Seydou Koné", provider: "Ibrahim Sanogo", service: "Plomberie", rating: 1, comment: "Très déçu. Problème non résolu et comportement irrespectueux.", date: "05 Mar 2025", flagged: true },
-  { id: "r6", client: "Nathalie Adjoua", provider: "Moussa Bakayoko", service: "Livraison", rating: 4, comment: "Livraison rapide, je suis satisfaite.", date: "04 Mar 2025", flagged: false },
-  { id: "r7", client: "Grace Ahouré", provider: "Marie-Thérèse Brou", service: "Ménage", rating: 3, comment: "Passable. Quelques zones oubliées mais globalement correct.", date: "03 Mar 2025", flagged: false },
-];
-
 function StarRow({ rating }: { rating: number }) {
   return (
     <View style={{ flexDirection: "row", gap: 2 }}>
@@ -49,7 +39,7 @@ function StarRow({ rating }: { rating: number }) {
 export default function ReviewsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const [reviews, setReviews] = useState<Review[]>(REVIEWS);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [filter, setFilter] = useState("Tous");
   const [selected, setSelected] = useState<Review | null>(null);
   const [modalVisible, setModalVisible] = useState(false);

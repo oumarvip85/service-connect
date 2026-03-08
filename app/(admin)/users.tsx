@@ -25,14 +25,6 @@ interface DisplayUser {
   isReal: boolean;
 }
 
-const DEMO_USERS: DisplayUser[] = [
-  { id: "demo_u1", name: "Konan Yao Pierre", phone: "+225 07 12 34 56", email: "konan@email.com", role: "client", accountStatus: "actif", joined: "Jan 2025", isReal: false },
-  { id: "demo_u2", name: "Aminata Diallo", phone: "+225 05 98 76 54", email: "aminata@email.com", role: "client", accountStatus: "actif", joined: "Fév 2025", isReal: false },
-  { id: "demo_u3", name: "Jean-Baptiste Kouassi", phone: "+225 01 23 45 67", email: "jean@email.com", role: "provider", accountStatus: "actif", joined: "Déc 2024", isReal: false },
-  { id: "demo_u4", name: "Fatou Traoré", phone: "+225 07 55 43 21", email: "fatou@email.com", role: "client", accountStatus: "suspendu", joined: "Mar 2025", isReal: false },
-  { id: "demo_u5", name: "Aya Coulibaly", phone: "+225 07 88 99 00", email: "aya@email.com", role: "client", accountStatus: "banni", joined: "Jan 2025", isReal: false },
-];
-
 const STATUS_CONFIG: Record<AccountStatus, { color: string; label: string; icon: string }> = {
   actif: { color: Colors.success, label: "Actif", icon: "checkmark-circle" },
   suspendu: { color: Colors.warning, label: "Suspendu", icon: "pause-circle" },
@@ -52,7 +44,7 @@ export default function UsersScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const [users, setUsers] = useState<DisplayUser[]>(DEMO_USERS);
+  const [users, setUsers] = useState<DisplayUser[]>([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("Tous");
   const [selected, setSelected] = useState<DisplayUser | null>(null);
@@ -77,9 +69,9 @@ export default function UsersScreen() {
           joined: u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR", { month: "short", year: "numeric" }) : "-",
           isReal: true,
         }));
-      setUsers([...realUsers, ...DEMO_USERS]);
+      setUsers(realUsers);
     } catch {
-      setUsers(DEMO_USERS);
+      setUsers([]);
     }
     setIsLoading(false);
   }, []);
@@ -190,7 +182,7 @@ export default function UsersScreen() {
     <View style={styles.container}>
       <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 16 }]}>
         <Text style={styles.headerTitle}>Utilisateurs</Text>
-        <Text style={styles.headerSub}>{users.filter(u => u.isReal).length} comptes réels · {users.filter(u => !u.isReal).length} démo</Text>
+        <Text style={styles.headerSub}>{users.length} compte{users.length !== 1 ? "s" : ""} inscrit{users.length !== 1 ? "s" : ""}</Text>
         <View style={styles.searchBar}>
           <Ionicons name="search-outline" size={18} color={Colors.light.textTertiary} />
           <TextInput

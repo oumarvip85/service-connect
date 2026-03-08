@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -8,12 +8,15 @@ import {
   Modal,
   Platform,
   ScrollView,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
+import { getAllOrders, ServiceOrder, formatPaymentMode } from "@/lib/orders";
 
 type TxType = "paiement" | "commission" | "retrait" | "remboursement";
 type TxStatus = "complété" | "en_attente" | "échoué";
@@ -23,22 +26,12 @@ interface Transaction {
   type: TxType;
   user: string;
   amount: string;
+  amountRaw: number;
   date: string;
   status: TxStatus;
   method: string;
+  orderId: string;
 }
-
-const TRANSACTIONS: Transaction[] = [
-  { id: "TX-9821", type: "paiement", user: "Konan Yao", amount: "+25 000 FCFA", date: "07 Mar 2025", status: "complété", method: "Wave CI" },
-  { id: "TX-9820", type: "commission", user: "AlloService", amount: "+2 500 FCFA", date: "07 Mar 2025", status: "complété", method: "Automatique" },
-  { id: "TX-9819", type: "retrait", user: "Ibrahim Sanogo", amount: "-22 500 FCFA", date: "07 Mar 2025", status: "en_attente", method: "MTN MoMo" },
-  { id: "TX-9818", type: "paiement", user: "Aminata Diallo", amount: "+8 000 FCFA", date: "07 Mar 2025", status: "complété", method: "Orange Money" },
-  { id: "TX-9817", type: "remboursement", user: "Fatou Traoré", amount: "-3 500 FCFA", date: "06 Mar 2025", status: "complété", method: "Wave CI" },
-  { id: "TX-9816", type: "commission", user: "AlloService", amount: "+800 FCFA", date: "06 Mar 2025", status: "complété", method: "Automatique" },
-  { id: "TX-9815", type: "retrait", user: "Moussa Bakayoko", amount: "-18 000 FCFA", date: "06 Mar 2025", status: "échoué", method: "MTN MoMo" },
-  { id: "TX-9814", type: "paiement", user: "Jean Kouassi", amount: "+22 000 FCFA", date: "05 Mar 2025", status: "complété", method: "Carte Bancaire" },
-  { id: "TX-9813", type: "retrait", user: "Jean-Baptiste Kouassi", amount: "-19 800 FCFA", date: "05 Mar 2025", status: "complété", method: "Wave CI" },
-];
 
 const TYPE_CONFIG: Record<TxType, { color: string; icon: string; label: string }> = {
   paiement: { color: Colors.success, icon: "arrow-down-circle", label: "Paiement" },
@@ -53,18 +46,86 @@ const STATUS_CONFIG: Record<TxStatus, { color: string }> = {
   "échoué": { color: Colors.error },
 };
 
-const SUMMARY = [
-  { label: "Revenus ce mois", value: "2 845 000 FCFA", icon: "cash", color: Colors.success },
-  { label: "Commissions", value: "284 500 FCFA", icon: "trending-up", color: Colors.primary },
-  { label: "Retraits en attente", value: "156 300 FCFA", icon: "time", color: Colors.warning },
-  { label: "Remboursements", value: "12 500 FCFA", icon: "refresh", color: Colors.error },
-];
+function fmt(n: number) {
+  return n.toLocaleString("fr-FR") + " FCFA";
+}
 
 export default function PaymentsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [selected, setSelected] = useState<Transaction | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+
+  const loadTransactions = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const orders = await getAllOrders();
+      const completed = orders.filter((o) => o.status === "completed");
+      const txList: Transaction[] = [];
+
+      for (const order of completed) {
+        const dateStr = new Date(order.createdAt).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+        const method = formatPaymentMode(order.paymentMode);
+        const totalPrice = order.price ?? 0;
+        const commission = Math.round(totalPrice * 0.15);
+        const providerShare = totalPrice - commission;
+
+        txList.push({
+          id: `TX-${order.id.slice(-4).toUpperCase()}`,
+          type: "paiement",
+          user: order.clientName || "Client",
+          amount: `+${fmt(order.price)}`,
+          amountRaw: order.price,
+          date: dateStr,
+          status: "complété",
+          method,
+          orderId: order.id,
+        });
+        txList.push({
+          id: `CM-${order.id.slice(-4).toUpperCase()}`,
+          type: "commission",
+          user: "AlloService",
+          amount: `+${fmt(commission)}`,
+          amountRaw: commission,
+          date: dateStr,
+          status: "complété",
+          method: "Automatique",
+          orderId: order.id,
+        });
+        txList.push({
+          id: `VR-${order.id.slice(-4).toUpperCase()}`,
+          type: "retrait",
+          user: order.providerName || "Prestataire",
+          amount: `-${fmt(providerShare)}`,
+          amountRaw: providerShare,
+          date: dateStr,
+          status: "en_attente",
+          method,
+          orderId: order.id,
+        });
+      }
+
+      txList.sort((a, b) => b.orderId.localeCompare(a.orderId));
+      setTransactions(txList);
+    } catch {
+      setTransactions([]);
+    }
+    setIsLoading(false);
+  }, []);
+
+  useFocusEffect(useCallback(() => { loadTransactions(); }, [loadTransactions]));
+
+  const totalRevenue = transactions.filter((t) => t.type === "paiement").reduce((s, t) => s + t.amountRaw, 0);
+  const totalCommissions = transactions.filter((t) => t.type === "commission").reduce((s, t) => s + t.amountRaw, 0);
+  const pendingWithdrawals = transactions.filter((t) => t.type === "retrait" && t.status === "en_attente").reduce((s, t) => s + t.amountRaw, 0);
+
+  const SUMMARY = [
+    { label: "Revenus totaux", value: fmt(totalRevenue), icon: "cash", color: Colors.success },
+    { label: "Commissions (15%)", value: fmt(totalCommissions), icon: "trending-up", color: Colors.primary },
+    { label: "Retraits en attente", value: fmt(pendingWithdrawals), icon: "time", color: Colors.warning },
+  ];
 
   const renderTx = ({ item }: { item: Transaction }) => {
     const tc = TYPE_CONFIG[item.type];
@@ -118,13 +179,24 @@ export default function PaymentsScreen() {
 
       <View style={styles.listHeader}>
         <Text style={styles.listTitle}>Toutes les transactions</Text>
-        <Text style={styles.listCount}>{TRANSACTIONS.length}</Text>
+        <Text style={styles.listCount}>{transactions.length}</Text>
       </View>
 
-      <FlatList
-        data={TRANSACTIONS} keyExtractor={(i) => i.id} renderItem={renderTx}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 100, gap: 10 }}
-      />
+      {isLoading ? (
+        <ActivityIndicator color={Colors.primary} style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={transactions} keyExtractor={(i) => i.id} renderItem={renderTx}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 100, gap: 10 }}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="receipt-outline" size={48} color={Colors.light.textTertiary} />
+              <Text style={styles.emptyText}>Aucune transaction</Text>
+              <Text style={styles.emptyHint}>Les transactions apparaîtront après les premières commandes complétées</Text>
+            </View>
+          }
+        />
+      )}
 
       <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
         <Pressable style={styles.overlay} onPress={() => setModalVisible(false)}>
@@ -201,6 +273,9 @@ const styles = StyleSheet.create({
   txMeta: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
   txDate: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
+  empty: { alignItems: "center", paddingTop: 60, gap: 10 },
+  emptyText: { fontSize: 16, color: Colors.light.textSecondary, fontFamily: "Inter_500Medium" },
+  emptyHint: { fontSize: 13, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", textAlign: "center", paddingHorizontal: 32 },
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 16 },
   sheetHandle: { width: 40, height: 4, backgroundColor: Colors.light.border, borderRadius: 2, alignSelf: "center" },

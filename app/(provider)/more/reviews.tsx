@@ -8,14 +8,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import Colors from "@/constants/colors";
 
-const REVIEWS = [
-  { id: "r1", client: "Aïcha Kouamé", rating: 5, comment: "Excellent travail ! Très professionnel et rapide. Je recommande vivement.", date: "05/03/2025", service: "Plomberie" },
-  { id: "r2", client: "Patrice Gnaly", rating: 5, comment: "Parfait ! A résolu mon problème en moins d'une heure. Prix honnête.", date: "28/02/2025", service: "Plomberie" },
-  { id: "r3", client: "Aminata Touré", rating: 4, comment: "Bon travail dans l'ensemble. Léger retard mais résultat satisfaisant.", date: "20/02/2025", service: "Plomberie" },
-  { id: "r4", client: "Jean-Paul N'Goran", rating: 5, comment: "Top ! Ponctuel, propre et efficace. Je ferai à nouveau appel à lui.", date: "15/02/2025", service: "Plomberie" },
-  { id: "r5", client: "Rosine Akré", rating: 3, comment: "Travail correct mais pourrait mieux communiquer sur les délais.", date: "10/02/2025", service: "Plomberie" },
-  { id: "r6", client: "Kofi Asante", rating: 5, comment: "Prestataire sérieux et compétent. Très bonne expérience.", date: "05/02/2025", service: "Plomberie" },
-];
+interface Review {
+  id: string;
+  client: string;
+  rating: number;
+  comment: string;
+  date: string;
+  service: string;
+}
 
 function Stars({ rating, size = 16 }: { rating: number; size?: number }) {
   return (
@@ -31,9 +31,10 @@ export default function ReviewsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [replyId, setReplyId] = useState<string | null>(null);
+  const reviews: Review[] = [];
 
-  const avgRating = REVIEWS.reduce((a, r) => a + r.rating, 0) / REVIEWS.length;
-  const ratingCounts = [5, 4, 3, 2, 1].map((n) => ({ n, count: REVIEWS.filter((r) => r.rating === n).length }));
+  const avgRating = reviews.length > 0 ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
+  const ratingCounts = [5, 4, 3, 2, 1].map((n) => ({ n, count: reviews.filter((r) => r.rating === n).length }));
 
   return (
     <View style={{ flex: 1, backgroundColor: Colors.light.background }}>
@@ -42,28 +43,41 @@ export default function ReviewsScreen() {
           <Ionicons name="arrow-back" size={22} color="#fff" />
         </Pressable>
         <Text style={styles.headerTitle}>Avis clients</Text>
-        <View style={styles.ratingOverview}>
-          <Text style={styles.avgRating}>{avgRating.toFixed(1)}</Text>
-          <View style={styles.ratingRight}>
-            <Stars rating={Math.round(avgRating)} size={20} />
-            <Text style={styles.ratingCount}>Basé sur {REVIEWS.length} avis</Text>
-            <View style={styles.ratingBars}>
-              {ratingCounts.map(({ n, count }) => (
-                <View key={n} style={styles.ratingBarRow}>
-                  <Text style={styles.ratingBarLabel}>{n}★</Text>
-                  <View style={styles.ratingBarBg}>
-                    <View style={[styles.ratingBarFill, { width: `${(count / REVIEWS.length) * 100}%` }]} />
+        {reviews.length > 0 ? (
+          <View style={styles.ratingOverview}>
+            <Text style={styles.avgRating}>{avgRating.toFixed(1)}</Text>
+            <View style={styles.ratingRight}>
+              <Stars rating={Math.round(avgRating)} size={20} />
+              <Text style={styles.ratingCount}>Basé sur {reviews.length} avis</Text>
+              <View style={styles.ratingBars}>
+                {ratingCounts.map(({ n, count }) => (
+                  <View key={n} style={styles.ratingBarRow}>
+                    <Text style={styles.ratingBarLabel}>{n}★</Text>
+                    <View style={styles.ratingBarBg}>
+                      <View style={[styles.ratingBarFill, { width: reviews.length > 0 ? `${(count / reviews.length) * 100}%` : "0%" }]} />
+                    </View>
+                    <Text style={styles.ratingBarCount}>{count}</Text>
                   </View>
-                  <Text style={styles.ratingBarCount}>{count}</Text>
-                </View>
-              ))}
+                ))}
+              </View>
             </View>
           </View>
-        </View>
+        ) : (
+          <View style={styles.noRatingBox}>
+            <Stars rating={0} size={20} />
+            <Text style={styles.noRatingText}>Aucun avis pour l'instant</Text>
+          </View>
+        )}
       </LinearGradient>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
-        {REVIEWS.map((review) => (
+        {reviews.length === 0 ? (
+          <View style={styles.empty}>
+            <Ionicons name="star-outline" size={52} color={Colors.light.textTertiary} />
+            <Text style={styles.emptyTitle}>Aucun avis reçu</Text>
+            <Text style={styles.emptyHint}>Les avis de vos clients apparaîtront ici après chaque mission terminée</Text>
+          </View>
+        ) : reviews.map((review) => (
           <View key={review.id} style={styles.reviewCard}>
             <View style={styles.reviewHeader}>
               <View style={styles.clientAvatar}>
@@ -117,7 +131,12 @@ const styles = StyleSheet.create({
   ratingBarBg: { flex: 1, height: 6, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 3 },
   ratingBarFill: { height: "100%", backgroundColor: Colors.warning, borderRadius: 3 },
   ratingBarCount: { fontSize: 11, color: "rgba(255,255,255,0.5)", fontFamily: "Inter_400Regular", width: 16, textAlign: "right" },
+  noRatingBox: { backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 16, padding: 16, alignItems: "center", gap: 8 },
+  noRatingText: { fontSize: 14, color: "rgba(255,255,255,0.6)", fontFamily: "Inter_400Regular" },
   content: { padding: 16, gap: 12 },
+  empty: { alignItems: "center", paddingTop: 60, gap: 10 },
+  emptyTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary },
+  emptyHint: { fontSize: 13, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", textAlign: "center", paddingHorizontal: 32, lineHeight: 20 },
   reviewCard: { backgroundColor: "#fff", borderRadius: 16, padding: 14, gap: 10, borderWidth: 1, borderColor: Colors.light.border },
   reviewHeader: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   clientAvatar: { width: 44, height: 44, borderRadius: 14, backgroundColor: Colors.primary + "20", alignItems: "center", justifyContent: "center" },
