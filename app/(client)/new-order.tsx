@@ -268,9 +268,21 @@ async function reverseGeocodePhoton(lat: number, lng: number): Promise<{ address
   if (!feat) return { address: "" };
   const p = feat.properties;
   const parts: string[] = [];
-  if (p.housenumber && p.street) parts.push(`${p.housenumber} ${p.street}`);
-  else if (p.street) parts.push(p.street);
-  else if (p.name) parts.push(p.name);
+  const isQuartierNum = (s?: string) => !!s?.match(/^Q\s*\d+$/i);
+
+  if (p.housenumber && p.street && !isQuartierNum(p.street)) {
+    parts.push(`${p.housenumber} ${p.street}`);
+  } else if (p.street && !isQuartierNum(p.street)) {
+    parts.push(p.street);
+  } else if (p.name && !isQuartierNum(p.name)) {
+    // Named landmark — use it as primary
+    parts.push(p.name);
+    if (p.street && isQuartierNum(p.street)) parts.push(p.street);
+  } else if (p.street) {
+    // Only quartier number available — try to include landmark for context
+    const landmark = p.name && !isQuartierNum(p.name) ? ` · ${p.name}` : "";
+    parts.push(`${p.street}${landmark}`);
+  }
   if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
 
   const ciCityNorm = CI_CITIES.map((c) => c.toLowerCase());
@@ -738,6 +750,14 @@ export default function NewOrder() {
                 </TouchableOpacity>
               )}
             </View>
+            {/Q\s*\d+/i.test(address) && (
+              <View style={styles.gpsImpreciseHint}>
+                <Ionicons name="information-circle-outline" size={13} color={Colors.warning} />
+                <Text style={styles.gpsImpreciseText}>
+                  Adresse GPS approximative — précisez une rue ou un repère si possible
+                </Text>
+              </View>
+            )}
             {address.length >= 3 && !!selectedZone && (
               <View style={styles.suggestionBox}>
                 {loadingSuggestions ? (
@@ -1275,6 +1295,8 @@ const styles = StyleSheet.create({
   successBtnOutlineText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
   gpsPillBtn: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.primary + "12", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: Colors.primary + "30" },
   gpsPillText: { fontSize: 12, fontWeight: "600", color: Colors.primary },
+  gpsImpreciseHint: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, paddingHorizontal: 4 },
+  gpsImpreciseText: { fontSize: 11, color: Colors.warning, flex: 1 },
   calOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
   calSheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
   calHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },

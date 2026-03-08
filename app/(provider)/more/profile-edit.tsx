@@ -87,9 +87,18 @@ export default function ProfileEditScreen() {
       if (!feat) return;
       const p = feat.properties;
       const parts: string[] = [];
-      if (p.housenumber && p.street) parts.push(`${p.housenumber} ${p.street}`);
-      else if (p.street) parts.push(p.street);
-      else if (p.name) parts.push(p.name);
+      const isQ = (s?: string) => !!s?.match(/^Q\s*\d+$/i);
+      if (p.housenumber && p.street && !isQ(p.street)) {
+        parts.push(`${p.housenumber} ${p.street}`);
+      } else if (p.street && !isQ(p.street)) {
+        parts.push(p.street);
+      } else if (p.name && !isQ(p.name)) {
+        parts.push(p.name);
+        if (p.street && isQ(p.street)) parts.push(p.street);
+      } else if (p.street) {
+        const lm = p.name && !isQ(p.name) ? ` · ${p.name}` : "";
+        parts.push(`${p.street}${lm}`);
+      }
       if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
       if (parts.length > 0) setAddress(parts.join(", "));
     };
