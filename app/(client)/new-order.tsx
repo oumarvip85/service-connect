@@ -35,8 +35,6 @@ const DAY_LABELS: Record<DayKey, string> = {
   vendredi: "Ven", samedi: "Sam", dimanche: "Dim",
 };
 
-const GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
-
 const ZONE_COORDS = ZONE_COORDS_SHARED;
 const ZONES = ALL_ZONES.filter((z) => z !== "Toute la ville");
 
@@ -85,6 +83,7 @@ export default function NewOrder() {
   const [matchingProviders, setMatchingProviders] = useState<ProviderCard[]>([]);
   const [selectedProviderId, setSelectedProviderId] = useState<string>("");
   const [loadingProviders, setLoadingProviders] = useState(false);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const today = new Date();
@@ -181,26 +180,48 @@ export default function NewOrder() {
     }
   }, [step]);
 
-  const fetchAddressSuggestions = (text: string) => {
+  const fetchAddressSuggestions = (text: string, zone: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (text.length < 3) { setAddressSuggestions([]); return; }
+    if (text.length < 3) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
+    setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&location=5.3364,-4.0267&radius=30000&key=${GOOGLE_MAPS_KEY}&language=fr&components=country:ci`;
-        const res = await fetch(url);
+        const zoneContext = zone || "Abidjan";
+        const query = `${text}, ${zoneContext}, Abidjan, Côte d'Ivoire`;
+        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=6&countrycodes=ci&accept-language=fr`;
+        const res = await fetch(url, {
+          headers: { "User-Agent": "AlloService/1.0" },
+        });
         const data = await res.json();
-        if (data.predictions) {
-          setAddressSuggestions(data.predictions.map((p: any) => p.description as string));
+        if (Array.isArray(data) && data.length > 0) {
+          const seen = new Set<string>();
+          const suggestions: string[] = [];
+          for (const item of data) {
+            const parts: string[] = (item.display_name as string).split(", ");
+            const cleaned = parts
+              .filter((p) => p && p !== "Côte d'Ivoire" && p !== "Abidjan" && p !== "Côte dIvoire")
+              .slice(0, 5)
+              .join(", ");
+            if (!seen.has(cleaned)) {
+              seen.add(cleaned);
+              suggestions.push(cleaned);
+            }
+          }
+          setAddressSuggestions(suggestions);
+        } else {
+          setAddressSuggestions([]);
         }
       } catch {
         setAddressSuggestions([]);
+      } finally {
+        setLoadingSuggestions(false);
       }
-    }, 400);
+    }, 500);
   };
 
   const handleAddressChange = (text: string) => {
     setAddress(text);
-    fetchAddressSuggestions(text);
+    fetchAddressSuggestions(text, selectedZone);
   };
 
   const selectAddress = (addr: string) => {
@@ -417,14 +438,33 @@ export default function NewOrder() {
                 </TouchableOpacity>
               )}
             </View>
-            {addressSuggestions.length > 0 && (
+            {(loadingSuggestions || addressSuggestions.length > 0) && address.length >= 3 && (
               <View style={styles.suggestionBox}>
-                {addressSuggestions.map((s, i) => (
-                  <TouchableOpacity key={i} style={styles.suggestionItem} onPress={() => selectAddress(s)}>
-                    <Ionicons name="location-outline" size={14} color={Colors.primary} />
-                    <Text style={styles.suggestionText} numberOfLines={2}>{s}</Text>
-                  </TouchableOpacity>
-                ))}
+                {loadingSuggestions ? (
+                  <View style={styles.suggestionLoading}>
+                    <ActivityIndicator size="small" color={Colors.primary} />
+                    <Text style={styles.suggestionLoadingText}>
+                      Recherche{selectedZone ? ` à ${selectedZone}` : ""}...
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <Text style={styles.suggestionHeader}>
+                      <Ionicons name="search" size={11} color="#9CA3AF" /> Suggestions pour {selectedZone || "Abidjan"}
+                    </Text>
+                    {addressSuggestions.map((s, i) => (
+                      <TouchableOpacity
+                        key={i}
+                        style={[styles.suggestionItem, i === addressSuggestions.length - 1 && { borderBottomWidth: 0 }]}
+                        onPress={() => selectAddress(s)}
+                      >
+                        <Ionicons name="location" size={14} color={Colors.primary} />
+                        <Text style={styles.suggestionText} numberOfLines={2}>{s}</Text>
+                        <Ionicons name="chevron-forward" size={12} color="#D1D5DB" />
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
               </View>
             )}
 
@@ -434,7 +474,10 @@ export default function NewOrder() {
                 <TouchableOpacity
                   key={z}
                   style={[styles.zoneChip, selectedZone === z && styles.zoneChipActive]}
-                  onPress={() => setSelectedZone(z)}
+                  onPress={() => {
+                    setSelectedZone(z);
+                    if (address.length >= 3) fetchAddressSuggestions(address, z);
+                  }}
                 >
                   <Text style={[styles.zoneText, selectedZone === z && styles.zoneTextActive]}>{z}</Text>
                 </TouchableOpacity>
@@ -824,9 +867,12 @@ const styles = StyleSheet.create({
   textarea: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", padding: 14, fontSize: 14, color: "#1F2937", minHeight: 110 },
   inputWrap: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
   input: { flex: 1, fontSize: 14, color: "#1F2937" },
-  suggestionBox: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", marginTop: 4, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 4 },
-  suggestionItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
-  suggestionText: { flex: 1, fontSize: 13, color: "#374151" },
+  suggestionBox: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.primary + "40", marginTop: 4, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.10, shadowRadius: 8, elevation: 5 },
+  suggestionHeader: { fontSize: 11, color: "#9CA3AF", paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4, fontWeight: "600", backgroundColor: "#FAFAFA" },
+  suggestionItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
+  suggestionText: { flex: 1, fontSize: 13, color: "#374151", lineHeight: 18 },
+  suggestionLoading: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
+  suggestionLoadingText: { fontSize: 13, color: "#9CA3AF" },
   zonesGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   zoneChip: { backgroundColor: "#FFF", borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
   zoneChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
