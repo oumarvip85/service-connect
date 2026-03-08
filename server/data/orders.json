@@ -157,9 +157,11 @@
     "zone": "Abidjan",
     "scheduledDate": "09/03/2026",
     "paymentMode": "wave",
-    "status": "pending",
+    "status": "accepted",
     "createdAt": "2026-03-08T22:22:29.321Z",
     "selectedProviderId": "005c9821-d9f8-4de7-8b95-79398ea91e43",
-    "selectedProviderName": "Oumar Traore"
+    "selectedProviderName": "Oumar Traore",
+    "providerId": "005c9821-d9f8-4de7-8b95-79398ea91e43",
+    "providerName": "Oumar Traore"
   }
 ]

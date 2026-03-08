@@ -1,6 +1,6 @@
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Platform,
+  Platform, Image,
 } from "react-native";
 import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -104,14 +104,18 @@ export default function Profile() {
   return (
     <View style={styles.container}>
       <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.hero, { paddingTop: topPad + 12 }]}>
-        <View style={styles.avatarWrap}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{user.firstName.charAt(0)}{user.lastName.charAt(0)}</Text>
-          </View>
-          <TouchableOpacity style={styles.avatarEdit} onPress={() => router.push("/(client)/profile-edit")}>
+        <TouchableOpacity style={styles.avatarWrap} onPress={() => router.push("/(client)/profile-edit")} activeOpacity={0.85}>
+          {user.profilePhoto ? (
+            <Image source={{ uri: user.profilePhoto }} style={styles.avatarImage} />
+          ) : (
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{user.firstName.charAt(0)}{user.lastName.charAt(0)}</Text>
+            </View>
+          )}
+          <View style={styles.avatarEdit}>
             <Ionicons name="camera" size={14} color="#FFF" />
-          </TouchableOpacity>
-        </View>
+          </View>
+        </TouchableOpacity>
         <Text style={styles.userName}>{user.firstName} {user.lastName}</Text>
         <Text style={styles.userPhone}>{user.phone}</Text>
         <View style={styles.statsRow}>
@@ -194,6 +198,7 @@ const styles = StyleSheet.create({
   hero: { alignItems: "center", paddingHorizontal: 24, paddingBottom: 24 },
   avatarWrap: { position: "relative", marginBottom: 12 },
   avatar: { width: 80, height: 80, borderRadius: 40, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: "rgba(255,255,255,0.4)" },
+  avatarImage: { width: 80, height: 80, borderRadius: 40, borderWidth: 3, borderColor: "rgba(255,255,255,0.4)" },
   avatarText: { fontSize: 28, fontWeight: "700", color: "#FFF" },
   avatarEdit: { position: "absolute", bottom: 0, right: 0, width: 26, height: 26, borderRadius: 13, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFF" },
   userName: { fontSize: 20, fontWeight: "700", color: "#FFF" },
