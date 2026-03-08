@@ -146,8 +146,7 @@ export default function ProfileEditScreen() {
 
   const [addServiceOpen, setAddServiceOpen] = useState(isAddServiceMode);
   const [pickCategoryId, setPickCategoryId] = useState("");
-  const [pickServiceId, setPickServiceId] = useState("");
-  const [pickServiceName, setPickServiceName] = useState("");
+  const [pickServiceIds, setPickServiceIds] = useState<Set<string>>(new Set());
   const [pickIsCustom, setPickIsCustom] = useState(false);
   const [pickCustomName, setPickCustomName] = useState("");
   const [pickCustomPrice, setPickCustomPrice] = useState("");
@@ -168,8 +167,7 @@ export default function ProfileEditScreen() {
 
   const resetPicker = () => {
     setPickCategoryId("");
-    setPickServiceId("");
-    setPickServiceName("");
+    setPickServiceIds(new Set());
     setPickIsCustom(false);
     setPickCustomName("");
     setPickCustomPrice("");
@@ -179,52 +177,72 @@ export default function ProfileEditScreen() {
 
   const handleCategorySelect = (catId: string) => {
     setPickCategoryId(catId);
-    setPickServiceId("");
-    setPickServiceName("");
+    setPickServiceIds(new Set());
     setPickIsCustom(false);
     setPickCustomName("");
     setShowCategoryDrop(false);
   };
 
-  const handleServiceSelect = (id: string, name: string) => {
-    setPickServiceId(id);
-    setPickServiceName(name);
-    setPickIsCustom(false);
-    setPickCustomName("");
+  const togglePickServiceId = (id: string) => {
+    setPickServiceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    if (pickIsCustom) setPickIsCustom(false);
+    setAddError("");
   };
 
   const handleCustomSelect = () => {
-    setPickServiceId("custom");
-    setPickServiceName("");
     setPickIsCustom(true);
+    setPickServiceIds(new Set());
+    setAddError("");
   };
 
   const handleAddService = () => {
-    if (!pickCategoryId || !pickServiceId) return;
-    if (pickIsCustom && !pickCustomName.trim()) return;
-
+    if (!pickCategoryId) return;
     const cat = SERVICE_CATEGORIES.find((c) => c.id === pickCategoryId);
-    const finalName = pickIsCustom ? pickCustomName.trim() : pickServiceName;
-    const finalPrice = pickIsCustom
-      ? (pickCustomPrice.trim() || "5 000")
-      : (categoryServices.find((s) => s.id === pickServiceId)?.basePrice ?? "5 000");
 
-    const isDup = services.some((s) => s.serviceName.toLowerCase() === finalName.toLowerCase());
-    if (isDup) { setAddError("Ce service est déjà dans votre liste."); return; }
+    if (pickIsCustom) {
+      if (!pickCustomName.trim()) return;
+      const finalName = pickCustomName.trim();
+      if (services.some((s) => s.serviceName.toLowerCase() === finalName.toLowerCase())) {
+        setAddError("Ce service est déjà dans votre liste.");
+        return;
+      }
+      const newSvc: ProviderService = {
+        id: "custom_" + Date.now().toString() + Math.random().toString(36).substr(2, 5),
+        categoryId: pickCategoryId,
+        categoryLabel: cat?.label ?? pickCategoryId,
+        serviceName: finalName,
+        basePrice: pickCustomPrice.trim() || "5 000",
+        isCustom: true,
+        customPending: true,
+      };
+      setServices((prev) => [...prev, newSvc]);
+    } else {
+      if (pickServiceIds.size === 0) return;
+      const toAdd: ProviderService[] = [];
+      pickServiceIds.forEach((id) => {
+        const svc = categoryServices.find((s) => s.id === id);
+        if (!svc) return;
+        if (services.some((s) => s.id === id)) return;
+        toAdd.push({
+          id,
+          categoryId: pickCategoryId,
+          categoryLabel: cat?.label ?? pickCategoryId,
+          serviceName: svc.name,
+          basePrice: svc.basePrice,
+        });
+      });
+      if (toAdd.length === 0) {
+        setAddError("Ces services sont déjà dans votre liste.");
+        return;
+      }
+      setServices((prev) => [...prev, ...toAdd]);
+    }
 
-    const newSvc: ProviderService = {
-      id: pickIsCustom
-        ? "custom_" + Date.now().toString() + Math.random().toString(36).substr(2, 5)
-        : pickServiceId,
-      categoryId: pickCategoryId,
-      categoryLabel: cat?.label ?? pickCategoryId,
-      serviceName: finalName,
-      basePrice: finalPrice,
-      isCustom: pickIsCustom,
-      customPending: pickIsCustom,
-    };
-
-    setServices((prev) => [...prev, newSvc]);
     setAddError("");
     resetPicker();
     setAddServiceOpen(false);
@@ -477,7 +495,7 @@ export default function ProfileEditScreen() {
                       <Text style={styles.inputLabel}>Service proposé</Text>
                       <View style={styles.servicesListBox}>
                         {categoryServices.map((svc, idx) => {
-                          const isSelected = pickServiceId === svc.id;
+                          const isChecked = pickServiceIds.has(svc.id);
                           const alreadyAdded = services.some((s) => s.id === svc.id);
                           return (
                             <Pressable
@@ -485,17 +503,17 @@ export default function ProfileEditScreen() {
                               style={[
                                 styles.serviceOption,
                                 idx < categoryServices.length - 1 && styles.serviceOptionBorder,
-                                isSelected && styles.serviceOptionSelected,
+                                isChecked && styles.serviceOptionSelected,
                                 alreadyAdded && { opacity: 0.4 },
                               ]}
-                              onPress={() => !alreadyAdded && handleServiceSelect(svc.id, svc.name)}
+                              onPress={() => !alreadyAdded && togglePickServiceId(svc.id)}
                               disabled={alreadyAdded}
                             >
-                              <View style={[styles.radioCircle, isSelected && styles.radioCircleSelected]}>
-                                {isSelected && <View style={styles.radioDot} />}
+                              <View style={[styles.checkboxCircle, isChecked && styles.checkboxCircleChecked]}>
+                                {isChecked && <Ionicons name="checkmark" size={13} color="#fff" />}
                               </View>
                               <View style={styles.serviceOptionInfo}>
-                                <Text style={[styles.serviceOptionName, isSelected && { color: Colors.primary }]}>{svc.name}</Text>
+                                <Text style={[styles.serviceOptionName, isChecked && { color: Colors.primary }]}>{svc.name}</Text>
                                 <Text style={styles.serviceOptionPrice}>Dès {svc.basePrice} FCFA</Text>
                               </View>
                               {alreadyAdded && <Ionicons name="checkmark-circle" size={16} color={Colors.success} />}
@@ -506,8 +524,8 @@ export default function ProfileEditScreen() {
                           style={[styles.serviceOption, styles.customServiceOption, pickIsCustom && styles.serviceOptionSelected]}
                           onPress={handleCustomSelect}
                         >
-                          <View style={[styles.radioCircle, pickIsCustom && styles.radioCircleSelected]}>
-                            {pickIsCustom && <View style={styles.radioDot} />}
+                          <View style={[styles.checkboxCircle, pickIsCustom && styles.checkboxCircleChecked]}>
+                            {pickIsCustom && <Ionicons name="checkmark" size={13} color="#fff" />}
                           </View>
                           <View style={styles.serviceOptionInfo}>
                             <Text style={[styles.serviceOptionName, pickIsCustom && { color: Colors.primary }]}>
@@ -566,14 +584,18 @@ export default function ProfileEditScreen() {
                     </View>
                   ) : null}
 
-                  {(pickServiceId !== "" || pickIsCustom) && (
+                  {(pickServiceIds.size > 0 || pickIsCustom) && (
                     <Pressable
                       style={[styles.confirmBtn, (pickIsCustom && !pickCustomName.trim()) && { opacity: 0.5 }]}
                       onPress={handleAddService}
                       disabled={pickIsCustom && !pickCustomName.trim()}
                     >
                       <Ionicons name="add-circle" size={18} color="#fff" />
-                      <Text style={styles.confirmBtnText}>Ajouter ce service</Text>
+                      <Text style={styles.confirmBtnText}>
+                        {pickIsCustom
+                          ? "Ajouter ce service"
+                          : `Ajouter ${pickServiceIds.size} service${pickServiceIds.size > 1 ? "s" : ""}`}
+                      </Text>
                     </Pressable>
                   )}
                 </View>
@@ -761,6 +783,8 @@ const styles = StyleSheet.create({
   radioCircle: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
   radioCircleSelected: { borderColor: Colors.primary },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+  checkboxCircle: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
+  checkboxCircleChecked: { borderColor: Colors.primary, backgroundColor: Colors.primary },
   serviceOptionInfo: { flex: 1 },
   serviceOptionName: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
   serviceOptionPrice: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginTop: 1 },

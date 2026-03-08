@@ -66,7 +66,7 @@ export default function ServicesScreen() {
   const [addModal, setAddModal] = useState(false);
   const [newCategoryId, setNewCategoryId] = useState("");
   const [showCatPicker, setShowCatPicker] = useState(false);
-  const [newSelectedServiceId, setNewSelectedServiceId] = useState("");
+  const [newSelectedServiceIds, setNewSelectedServiceIds] = useState<Set<string>>(new Set());
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
@@ -132,39 +132,57 @@ export default function ServicesScreen() {
   const resetAddModal = () => {
     setNewCategoryId("");
     setShowCatPicker(false);
-    setNewSelectedServiceId("");
+    setNewSelectedServiceIds(new Set());
     setShowCustomForm(false);
     setNewName("");
     setNewPrice("");
   };
 
+  const toggleServiceId = (id: string) => {
+    setNewSelectedServiceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    if (showCustomForm) setShowCustomForm(false);
+  };
+
   const addService = () => {
     const cat = getCategoryById(newCategoryId);
-    let serviceName = "";
-    let servicePrice = newPrice.trim() || "5 000";
 
     if (showCustomForm) {
       if (!newName.trim()) return;
-      serviceName = newName.trim();
+      const newService: Service = {
+        id: Date.now().toString(),
+        name: newName.trim(),
+        category: cat?.label ?? "Général",
+        icon: cat?.icon ?? "ellipse",
+        color: cat?.color ?? Colors.primary,
+        basePrice: newPrice.trim() || "5 000",
+        active: true,
+      };
+      setServices((prev) => [...prev, newService]);
     } else {
-      if (!newSelectedServiceId) return;
-      const found = SERVICE_ITEMS.find((s) => s.id === newSelectedServiceId);
-      if (!found) return;
-      if (services.some((s) => s.id === found.id)) return;
-      serviceName = found.name;
-      servicePrice = found.basePrice;
+      if (newSelectedServiceIds.size === 0) return;
+      const toAdd: Service[] = [];
+      newSelectedServiceIds.forEach((id) => {
+        const found = SERVICE_ITEMS.find((s) => s.id === id);
+        if (!found || services.some((s) => s.id === id)) return;
+        toAdd.push({
+          id,
+          name: found.name,
+          category: cat?.label ?? "Général",
+          icon: cat?.icon ?? "ellipse",
+          color: cat?.color ?? Colors.primary,
+          basePrice: found.basePrice,
+          active: true,
+        });
+      });
+      if (toAdd.length === 0) return;
+      setServices((prev) => [...prev, ...toAdd]);
     }
 
-    const newService: Service = {
-      id: showCustomForm ? Date.now().toString() : newSelectedServiceId,
-      name: serviceName,
-      category: cat?.label ?? "Général",
-      icon: cat?.icon ?? "ellipse",
-      color: cat?.color ?? Colors.primary,
-      basePrice: servicePrice,
-      active: true,
-    };
-    setServices((prev) => [...prev, newService]);
     resetAddModal();
     setAddModal(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -471,7 +489,7 @@ export default function ServicesScreen() {
                       onPress={() => {
                         setNewCategoryId(c.id);
                         setShowCatPicker(false);
-                        setNewSelectedServiceId("");
+                        setNewSelectedServiceIds(new Set());
                         setShowCustomForm(false);
                         setNewName("");
                         setNewPrice("");
@@ -505,25 +523,22 @@ export default function ServicesScreen() {
                     </View>
                   ) : (
                     available.map((svc, idx) => {
-                      const isSel = newSelectedServiceId === svc.id;
+                      const isChecked = newSelectedServiceIds.has(svc.id);
                       return (
                         <Pressable
                           key={svc.id}
                           style={[
                             styles.addSvcRow,
                             idx < available.length - 1 && styles.addSvcRowBorder,
-                            isSel && styles.addSvcRowSelected,
+                            isChecked && styles.addSvcRowSelected,
                           ]}
-                          onPress={() => {
-                            setNewSelectedServiceId(svc.id);
-                            setShowCustomForm(false);
-                          }}
+                          onPress={() => toggleServiceId(svc.id)}
                         >
-                          <View style={[styles.addRadio, isSel && styles.addRadioSelected]}>
-                            {isSel && <View style={styles.addRadioDot} />}
+                          <View style={[styles.addCheckbox, isChecked && styles.addCheckboxChecked]}>
+                            {isChecked && <Ionicons name="checkmark" size={14} color="#fff" />}
                           </View>
                           <View style={{ flex: 1 }}>
-                            <Text style={[styles.addSvcName, isSel && { color: Colors.primary }]}>{svc.name}</Text>
+                            <Text style={[styles.addSvcName, isChecked && { color: Colors.primary }]}>{svc.name}</Text>
                             <Text style={styles.addSvcPrice}>Dès {svc.basePrice} FCFA</Text>
                           </View>
                         </Pressable>
@@ -535,11 +550,11 @@ export default function ServicesScreen() {
                     style={[styles.addSvcRow, styles.addSvcCustomRow, showCustomForm && styles.addSvcRowSelected]}
                     onPress={() => {
                       setShowCustomForm(true);
-                      setNewSelectedServiceId("");
+                      setNewSelectedServiceIds(new Set());
                     }}
                   >
-                    <View style={[styles.addRadio, showCustomForm && styles.addRadioSelected]}>
-                      {showCustomForm && <View style={styles.addRadioDot} />}
+                    <View style={[styles.addCheckbox, showCustomForm && styles.addCheckboxChecked]}>
+                      {showCustomForm && <Ionicons name="checkmark" size={14} color="#fff" />}
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.addSvcName, showCustomForm && { color: Colors.primary }]}>
@@ -583,17 +598,21 @@ export default function ServicesScreen() {
             )}
 
             {/* Confirm button */}
-            {newCategoryId !== "" && (showCustomForm || newSelectedServiceId !== "") && (
+            {newCategoryId !== "" && (showCustomForm || newSelectedServiceIds.size > 0) && (
               <Pressable
                 style={[
                   styles.addConfirmBtn,
-                  { opacity: (showCustomForm ? newName.trim().length > 0 : true) ? 1 : 0.5 },
+                  { opacity: (showCustomForm ? newName.trim().length > 0 : newSelectedServiceIds.size > 0) ? 1 : 0.5 },
                 ]}
                 onPress={addService}
-                disabled={showCustomForm ? !newName.trim() : !newSelectedServiceId}
+                disabled={showCustomForm ? !newName.trim() : newSelectedServiceIds.size === 0}
               >
                 <Ionicons name="add-circle-outline" size={20} color="#fff" />
-                <Text style={styles.addConfirmText}>Ajouter le service</Text>
+                <Text style={styles.addConfirmText}>
+                  {showCustomForm
+                    ? "Ajouter le service"
+                    : `Ajouter ${newSelectedServiceIds.size} service${newSelectedServiceIds.size > 1 ? "s" : ""}`}
+                </Text>
               </Pressable>
             )}
           </Pressable>
@@ -681,6 +700,8 @@ const styles = StyleSheet.create({
   addRadio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
   addRadioSelected: { borderColor: Colors.primary },
   addRadioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+  addCheckbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
+  addCheckboxChecked: { borderColor: Colors.primary, backgroundColor: Colors.primary },
   addCustomBox: { gap: 10 },
   addAllPresentRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14 },
   addAllPresentText: { flex: 1, fontSize: 13, color: Colors.success, fontFamily: "Inter_400Regular" },
