@@ -27,14 +27,6 @@ interface DisplayProvider {
   isReal: boolean;
 }
 
-const DEMO_PROVIDERS: DisplayProvider[] = [
-  { id: "demo_p1", name: "Kouamé Assi", phone: "+225 07 11 22 33", email: "kouame@demo.ci", service: "Plomberie", zone: "Cocody, Abidjan", validationStatus: "en_attente", joined: "06 Mar 2025", rating: 0, completedJobs: 0, isReal: false },
-  { id: "demo_p2", name: "Ibrahim Sanogo", phone: "+225 01 44 55 66", email: "ibrahim@demo.ci", service: "Électricité", zone: "Plateau, Abidjan", validationStatus: "valide", joined: "Oct 2024", rating: 4.8, completedJobs: 45, isReal: false },
-  { id: "demo_p3", name: "Moussa Bakayoko", phone: "+225 05 77 88 99", email: "moussa@demo.ci", service: "Nettoyage", zone: "Yopougon, Abidjan", validationStatus: "valide", joined: "Nov 2024", rating: 4.5, completedJobs: 67, isReal: false },
-  { id: "demo_p4", name: "Dramane Coulibaly", phone: "+225 07 22 33 44", email: "dramane@demo.ci", service: "Ménage", zone: "Adjamé, Abidjan", validationStatus: "en_attente", joined: "07 Mar 2025", rating: 0, completedJobs: 0, isReal: false },
-  { id: "demo_p5", name: "Rokia Traoré", phone: "+225 07 66 77 88", email: "rokia@demo.ci", service: "Jardinage", zone: "Port-Bouët, Abidjan", validationStatus: "suspendu", joined: "Jan 2025", rating: 3.2, completedJobs: 12, isReal: false },
-];
-
 const STATUS_CONFIG: Record<ValidationStatus, { label: string; color: string; icon: string }> = {
   en_attente: { label: "En attente", color: Colors.accent, icon: "time-outline" },
   valide: { label: "Validé", color: Colors.success, icon: "shield-checkmark-outline" },
@@ -51,7 +43,7 @@ export default function ProvidersScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const [providers, setProviders] = useState<DisplayProvider[]>(DEMO_PROVIDERS);
+  const [providers, setProviders] = useState<DisplayProvider[]>([]);
   const [filter, setFilter] = useState("Tous");
   const [selected, setSelected] = useState<DisplayProvider | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -94,9 +86,9 @@ export default function ProvidersScreen() {
         })
       );
 
-      setProviders([...realProviders, ...DEMO_PROVIDERS]);
+      setProviders(realProviders);
     } catch {
-      setProviders(DEMO_PROVIDERS);
+      setProviders([]);
     }
     setIsLoading(false);
   }, []);
