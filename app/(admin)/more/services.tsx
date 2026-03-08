@@ -63,10 +63,12 @@ export default function ServicesScreen() {
   const [selected, setSelected] = useState<Service | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [addModal, setAddModal] = useState(false);
-  const [newName, setNewName] = useState("");
   const [newCategoryId, setNewCategoryId] = useState("");
-  const [newPrice, setNewPrice] = useState("");
   const [showCatPicker, setShowCatPicker] = useState(false);
+  const [newSelectedServiceId, setNewSelectedServiceId] = useState("");
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPrice, setNewPrice] = useState("");
 
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
@@ -100,20 +102,43 @@ export default function ServicesScreen() {
     ]);
   };
 
+  const resetAddModal = () => {
+    setNewCategoryId("");
+    setShowCatPicker(false);
+    setNewSelectedServiceId("");
+    setShowCustomForm(false);
+    setNewName("");
+    setNewPrice("");
+  };
+
   const addService = () => {
-    if (!newName.trim()) return;
     const cat = getCategoryById(newCategoryId);
+    let serviceName = "";
+    let servicePrice = newPrice.trim() || "5 000";
+
+    if (showCustomForm) {
+      if (!newName.trim()) return;
+      serviceName = newName.trim();
+    } else {
+      if (!newSelectedServiceId) return;
+      const found = SERVICE_ITEMS.find((s) => s.id === newSelectedServiceId);
+      if (!found) return;
+      if (services.some((s) => s.id === found.id)) return;
+      serviceName = found.name;
+      servicePrice = found.basePrice;
+    }
+
     const newService: Service = {
-      id: Date.now().toString(),
-      name: newName.trim(),
+      id: showCustomForm ? Date.now().toString() : newSelectedServiceId,
+      name: serviceName,
       category: cat?.label ?? "Général",
       icon: cat?.icon ?? "ellipse",
       color: cat?.color ?? Colors.primary,
-      basePrice: newPrice.trim() || "5 000",
+      basePrice: servicePrice,
       active: true,
     };
     setServices((prev) => [...prev, newService]);
-    setNewName(""); setNewCategoryId(""); setNewPrice("");
+    resetAddModal();
     setAddModal(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
@@ -366,55 +391,66 @@ export default function ServicesScreen() {
         </Pressable>
       </Modal>
 
-      <Modal visible={addModal} transparent animationType="slide" onRequestClose={() => setAddModal(false)}>
-        <Pressable style={styles.overlay} onPress={() => setAddModal(false)}>
+      <Modal
+        visible={addModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => { setAddModal(false); resetAddModal(); }}
+      >
+        <Pressable style={styles.overlay} onPress={() => { setAddModal(false); resetAddModal(); }}>
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.addTitle}>Nouveau service</Text>
 
-            <View style={styles.inputWrapper}>
-              <TextInput
-                style={styles.input}
-                placeholder="Nom du service (ex: Réparation machine à laver)"
-                placeholderTextColor={Colors.light.textTertiary}
-                value={newName}
-                onChangeText={setNewName}
-              />
-            </View>
-
+            {/* Step 1 — Category */}
             <Text style={styles.addFieldLabel}>Catégorie</Text>
             <Pressable
               style={styles.inputWrapper}
-              onPress={() => setShowCatPicker(!showCatPicker)}
+              onPress={() => {
+                setShowCatPicker(!showCatPicker);
+              }}
             >
               {newCategoryId ? (
                 (() => {
                   const cat = getCategoryById(newCategoryId);
                   return (
                     <View style={{ flexDirection: "row", alignItems: "center", flex: 1, gap: 10 }}>
-                      <Ionicons name={(cat?.icon ?? "apps") as any} size={18} color={cat?.color ?? Colors.primary} />
+                      <View style={[styles.addCatDot, { backgroundColor: (cat?.color ?? Colors.primary) + "20" }]}>
+                        <Ionicons name={(cat?.icon ?? "apps") as any} size={15} color={cat?.color ?? Colors.primary} />
+                      </View>
                       <Text style={[styles.input, { flex: 1 }]}>{cat?.label}</Text>
                     </View>
                   );
                 })()
               ) : (
                 <Text style={[styles.input, { color: Colors.light.textTertiary, flex: 1 }]}>
-                  Choisir une catégorie
+                  Choisir une catégorie...
                 </Text>
               )}
               <Ionicons name={showCatPicker ? "chevron-up" : "chevron-down"} size={16} color={Colors.light.textTertiary} />
             </Pressable>
+
             {showCatPicker && (
-              <View style={[styles.inputWrapper, { height: 180, padding: 0, borderRadius: 12 }]}>
-                <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} style={{ width: "100%" }}>
+              <View style={styles.addCatDropdown}>
+                <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} style={{ maxHeight: 200 }}>
                   {SERVICE_CATEGORIES.map((c) => (
                     <Pressable
                       key={c.id}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderBottomWidth: 1, borderBottomColor: Colors.light.border, backgroundColor: newCategoryId === c.id ? Colors.primary + "08" : "#fff" }}
-                      onPress={() => { setNewCategoryId(c.id); setShowCatPicker(false); }}
+                      style={[styles.addCatRow, newCategoryId === c.id && styles.addCatRowActive]}
+                      onPress={() => {
+                        setNewCategoryId(c.id);
+                        setShowCatPicker(false);
+                        setNewSelectedServiceId("");
+                        setShowCustomForm(false);
+                        setNewName("");
+                        setNewPrice("");
+                      }}
                     >
-                      <Ionicons name={c.icon as any} size={16} color={c.color} />
-                      <Text style={{ flex: 1, fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular" }}>{c.label}</Text>
+                      <View style={[styles.addCatDot, { backgroundColor: c.color + "20" }]}>
+                        <Ionicons name={c.icon as any} size={14} color={c.color} />
+                      </View>
+                      <Text style={[styles.addCatLabel, newCategoryId === c.id && { color: Colors.primary }]}>{c.label}</Text>
+                      <Text style={styles.addCatDesc}>{c.description}</Text>
                       {newCategoryId === c.id && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
                     </Pressable>
                   ))}
@@ -422,25 +458,113 @@ export default function ServicesScreen() {
               </View>
             )}
 
-            <View style={styles.inputWrapper}>
-              <TextInput
-                style={styles.input}
-                placeholder="Prix de base en FCFA (ex: 10000)"
-                placeholderTextColor={Colors.light.textTertiary}
-                value={newPrice}
-                onChangeText={setNewPrice}
-                keyboardType="numeric"
-              />
-            </View>
+            {/* Step 2 — Services of selected category */}
+            {newCategoryId !== "" && !showCatPicker && (() => {
+              const catServices = SERVICE_ITEMS.filter((s) => s.categoryId === newCategoryId);
+              const alreadyInList = new Set(services.map((s) => s.id));
+              const available = catServices.filter((s) => !alreadyInList.has(s.id));
+              return (
+                <View style={styles.addServicesBox}>
+                  {available.length === 0 && !showCustomForm ? (
+                    <View style={styles.addAllPresentRow}>
+                      <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
+                      <Text style={styles.addAllPresentText}>
+                        Tous les services de cette catégorie sont déjà dans le catalogue.
+                      </Text>
+                    </View>
+                  ) : (
+                    available.map((svc, idx) => {
+                      const isSel = newSelectedServiceId === svc.id;
+                      return (
+                        <Pressable
+                          key={svc.id}
+                          style={[
+                            styles.addSvcRow,
+                            idx < available.length - 1 && styles.addSvcRowBorder,
+                            isSel && styles.addSvcRowSelected,
+                          ]}
+                          onPress={() => {
+                            setNewSelectedServiceId(svc.id);
+                            setShowCustomForm(false);
+                          }}
+                        >
+                          <View style={[styles.addRadio, isSel && styles.addRadioSelected]}>
+                            {isSel && <View style={styles.addRadioDot} />}
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.addSvcName, isSel && { color: Colors.primary }]}>{svc.name}</Text>
+                            <Text style={styles.addSvcPrice}>Dès {svc.basePrice} FCFA</Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })
+                  )}
 
-            <Pressable
-              style={[styles.addConfirmBtn, { opacity: newName.trim() ? 1 : 0.5 }]}
-              onPress={addService}
-              disabled={!newName.trim()}
-            >
-              <Ionicons name="add-circle-outline" size={20} color="#fff" />
-              <Text style={styles.addConfirmText}>Ajouter le service</Text>
-            </Pressable>
+                  <Pressable
+                    style={[styles.addSvcRow, styles.addSvcCustomRow, showCustomForm && styles.addSvcRowSelected]}
+                    onPress={() => {
+                      setShowCustomForm(true);
+                      setNewSelectedServiceId("");
+                    }}
+                  >
+                    <View style={[styles.addRadio, showCustomForm && styles.addRadioSelected]}>
+                      {showCustomForm && <View style={styles.addRadioDot} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.addSvcName, showCustomForm && { color: Colors.primary }]}>
+                        Ajouter un nouveau service
+                      </Text>
+                      <Text style={styles.addSvcPrice}>Ce service n'est pas dans la liste</Text>
+                    </View>
+                    <Ionicons
+                      name="add-circle-outline"
+                      size={20}
+                      color={showCustomForm ? Colors.primary : Colors.light.textTertiary}
+                    />
+                  </Pressable>
+                </View>
+              );
+            })()}
+
+            {/* Step 3 — Custom service inputs */}
+            {showCustomForm && (
+              <View style={styles.addCustomBox}>
+                <View style={styles.inputWrapper}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Nom du service (ex: Réparation machine à laver)"
+                    placeholderTextColor={Colors.light.textTertiary}
+                    value={newName}
+                    onChangeText={setNewName}
+                  />
+                </View>
+                <View style={styles.inputWrapper}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Prix de base en FCFA (ex: 10000)"
+                    placeholderTextColor={Colors.light.textTertiary}
+                    value={newPrice}
+                    onChangeText={setNewPrice}
+                    keyboardType="numeric"
+                  />
+                </View>
+              </View>
+            )}
+
+            {/* Confirm button */}
+            {newCategoryId !== "" && (showCustomForm || newSelectedServiceId !== "") && (
+              <Pressable
+                style={[
+                  styles.addConfirmBtn,
+                  { opacity: (showCustomForm ? newName.trim().length > 0 : true) ? 1 : 0.5 },
+                ]}
+                onPress={addService}
+                disabled={showCustomForm ? !newName.trim() : !newSelectedServiceId}
+              >
+                <Ionicons name="add-circle-outline" size={20} color="#fff" />
+                <Text style={styles.addConfirmText}>Ajouter le service</Text>
+              </Pressable>
+            )}
           </Pressable>
         </Pressable>
       </Modal>
@@ -510,4 +634,23 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
   addConfirmBtn: { backgroundColor: Colors.primary, borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   addConfirmText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff" },
+  addCatDot: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  addCatDropdown: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
+  addCatRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.light.border },
+  addCatRowActive: { backgroundColor: Colors.primary + "08" },
+  addCatLabel: { flex: 1, fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
+  addCatDesc: { fontSize: 11, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
+  addServicesBox: { backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
+  addSvcRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 13, gap: 12 },
+  addSvcRowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.light.border },
+  addSvcRowSelected: { backgroundColor: Colors.primary + "08" },
+  addSvcCustomRow: { borderTopWidth: 1.5, borderTopColor: Colors.primary + "30", backgroundColor: Colors.primary + "05" },
+  addSvcName: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text },
+  addSvcPrice: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", marginTop: 1 },
+  addRadio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
+  addRadioSelected: { borderColor: Colors.primary },
+  addRadioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+  addCustomBox: { gap: 10 },
+  addAllPresentRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14 },
+  addAllPresentText: { flex: 1, fontSize: 13, color: Colors.success, fontFamily: "Inter_400Regular" },
 });
