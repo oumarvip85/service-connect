@@ -9,6 +9,7 @@ import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { saveOrder, ServiceOrder } from "@/lib/orders";
+import { getApiUrl } from "@/lib/query-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
@@ -194,27 +195,15 @@ export default function NewOrder() {
     setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
-        const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
-
-        if (key && Platform.OS !== "web") {
-          const query = zone ? `${text} ${zone} Abidjan Côte d'Ivoire` : `${text} Abidjan Côte d'Ivoire`;
-          const params = new URLSearchParams({
-            query,
-            location: `${center.lat},${center.lng}`,
-            radius: "20000",
-            key,
-            language: "fr",
-            region: "ci",
-          });
-          const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
+        try {
+          const apiBase = new URL("/api/places/search", getApiUrl());
+          apiBase.searchParams.set("input", text);
+          if (zone) apiBase.searchParams.set("zone", zone);
+          const res = await fetch(apiBase.toString());
           const data = await res.json() as {
             status: string;
-            results?: Array<{
-              name: string;
-              formatted_address: string;
-              geometry: { location: { lat: number; lng: number } };
-            }>;
+            results?: Array<{ name: string; formatted_address: string }>;
+            error?: string;
           };
           if (data.status === "OK" && data.results && data.results.length > 0) {
             const seen = new Set<string>();
@@ -226,9 +215,8 @@ export default function NewOrder() {
                 .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI" && p !== "Abidjan");
               const main = r.name && r.name !== r.formatted_address ? r.name : (parts[0] || "");
               const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
-              const dedupKey = r.formatted_address;
-              if (!seen.has(dedupKey) && main) {
-                seen.add(dedupKey);
+              if (!seen.has(r.formatted_address) && main) {
+                seen.add(r.formatted_address);
                 suggestions.push({ main, secondary });
               }
             }
@@ -236,11 +224,11 @@ export default function NewOrder() {
             setLoadingSuggestions(false);
             return;
           }
-        }
+        } catch {}
 
         const q = zone ? `${text}, ${zone}, Abidjan, Côte d'Ivoire` : `${text}, Abidjan, Côte d'Ivoire`;
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=6&countrycodes=ci&accept-language=fr`,
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=12&countrycodes=ci&accept-language=fr`,
           { headers: { "User-Agent": "AlloService/1.0" } }
         );
         const data = await res.json() as Array<{ display_name: string }>;
@@ -251,8 +239,8 @@ export default function NewOrder() {
             const parts = item.display_name.split(", ").filter((p) => p && p !== "Côte d'Ivoire" && p !== "Abidjan");
             const main = parts[0] ?? "";
             const secondary = parts.slice(1, 4).join(", ");
-            const key = main + secondary;
-            if (!seen.has(key) && main) { seen.add(key); results.push({ main, secondary }); }
+            const dedupKey = item.display_name;
+            if (!seen.has(dedupKey) && main) { seen.add(dedupKey); results.push({ main, secondary }); }
           }
           setAddressSuggestions(results);
         } else {
