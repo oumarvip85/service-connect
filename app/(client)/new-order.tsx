@@ -72,7 +72,7 @@ export default function NewOrder() {
   const [selectedServiceLabel, setSelectedServiceLabel] = useState(params.serviceLabel || "");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
-  const [addressSuggestions, setAddressSuggestions] = useState<string[]>([]);
+  const [addressSuggestions, setAddressSuggestions] = useState<Array<{ main: string; secondary: string }>>([]);
   const [selectedZone, setSelectedZone] = useState("");
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
@@ -180,34 +180,64 @@ export default function NewOrder() {
     }
   }, [step]);
 
+  const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
+    Cocody: { lat: 5.3500, lng: -3.9833 }, Plateau: { lat: 5.3167, lng: -4.0333 },
+    Yopougon: { lat: 5.3667, lng: -4.1000 }, Adjamé: { lat: 5.3667, lng: -4.0333 },
+    Abobo: { lat: 5.4333, lng: -4.0167 }, Marcory: { lat: 5.2833, lng: -4.0167 },
+    Treichville: { lat: 5.2833, lng: -4.0000 }, Koumassi: { lat: 5.2833, lng: -3.9667 },
+    "Port-Bouet": { lat: 5.2500, lng: -3.9167 }, Bingerville: { lat: 5.3667, lng: -3.8833 },
+  };
+
   const fetchAddressSuggestions = (text: string, zone: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (text.length < 3) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
+    if (text.length < 2) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
     setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const zoneContext = zone || "Abidjan";
-        const query = `${text}, ${zoneContext}, Abidjan, Côte d'Ivoire`;
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=6&countrycodes=ci&accept-language=fr`;
-        const res = await fetch(url, {
-          headers: { "User-Agent": "AlloService/1.0" },
-        });
-        const data = await res.json();
+        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
+        const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
+
+        if (key && Platform.OS !== "web") {
+          const params = new URLSearchParams({
+            input: text,
+            location: `${center.lat},${center.lng}`,
+            radius: "8000",
+            key,
+            language: "fr",
+            components: "country:ci",
+            types: "geocode",
+          });
+          const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`);
+          const data = await res.json() as { status: string; predictions?: Array<{ description: string; structured_formatting: { main_text: string; secondary_text: string } }> };
+          if (data.status === "OK" && data.predictions) {
+            setAddressSuggestions(
+              data.predictions.slice(0, 6).map((p) => ({
+                main: p.structured_formatting.main_text,
+                secondary: p.structured_formatting.secondary_text,
+              }))
+            );
+            setLoadingSuggestions(false);
+            return;
+          }
+        }
+
+        const q = zone ? `${text}, ${zone}, Abidjan, Côte d'Ivoire` : `${text}, Abidjan, Côte d'Ivoire`;
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=6&countrycodes=ci&accept-language=fr`,
+          { headers: { "User-Agent": "AlloService/1.0" } }
+        );
+        const data = await res.json() as Array<{ display_name: string }>;
         if (Array.isArray(data) && data.length > 0) {
           const seen = new Set<string>();
-          const suggestions: string[] = [];
+          const results: Array<{ main: string; secondary: string }> = [];
           for (const item of data) {
-            const parts: string[] = (item.display_name as string).split(", ");
-            const cleaned = parts
-              .filter((p) => p && p !== "Côte d'Ivoire" && p !== "Abidjan" && p !== "Côte dIvoire")
-              .slice(0, 5)
-              .join(", ");
-            if (!seen.has(cleaned)) {
-              seen.add(cleaned);
-              suggestions.push(cleaned);
-            }
+            const parts = item.display_name.split(", ").filter((p) => p && p !== "Côte d'Ivoire" && p !== "Abidjan");
+            const main = parts[0] ?? "";
+            const secondary = parts.slice(1, 4).join(", ");
+            const key = main + secondary;
+            if (!seen.has(key) && main) { seen.add(key); results.push({ main, secondary }); }
           }
-          setAddressSuggestions(suggestions);
+          setAddressSuggestions(results);
         } else {
           setAddressSuggestions([]);
         }
@@ -216,7 +246,7 @@ export default function NewOrder() {
       } finally {
         setLoadingSuggestions(false);
       }
-    }, 500);
+    }, 350);
   };
 
   const handleAddressChange = (text: string) => {
@@ -224,9 +254,11 @@ export default function NewOrder() {
     fetchAddressSuggestions(text, selectedZone);
   };
 
-  const selectAddress = (addr: string) => {
-    setAddress(addr);
+  const selectAddress = (suggestion: { main: string; secondary: string }) => {
+    const full = suggestion.secondary ? `${suggestion.main}, ${suggestion.secondary}` : suggestion.main;
+    setAddress(full);
     setAddressSuggestions([]);
+    setLoadingSuggestions(false);
   };
 
   const selectDay = (day: number) => {
@@ -449,18 +481,27 @@ export default function NewOrder() {
                   </View>
                 ) : (
                   <>
-                    <Text style={styles.suggestionHeader}>
-                      <Ionicons name="search" size={11} color="#9CA3AF" /> Suggestions pour {selectedZone || "Abidjan"}
-                    </Text>
+                    <View style={styles.suggestionHeaderRow}>
+                      <Ionicons name="search" size={12} color="#9CA3AF" />
+                      <Text style={styles.suggestionHeader}>Suggestions — {selectedZone || "Abidjan"}</Text>
+                    </View>
                     {addressSuggestions.map((s, i) => (
                       <TouchableOpacity
                         key={i}
                         style={[styles.suggestionItem, i === addressSuggestions.length - 1 && { borderBottomWidth: 0 }]}
                         onPress={() => selectAddress(s)}
+                        activeOpacity={0.7}
                       >
-                        <Ionicons name="location" size={14} color={Colors.primary} />
-                        <Text style={styles.suggestionText} numberOfLines={2}>{s}</Text>
-                        <Ionicons name="chevron-forward" size={12} color="#D1D5DB" />
+                        <View style={styles.suggestionIconWrap}>
+                          <Ionicons name="location" size={16} color={Colors.primary} />
+                        </View>
+                        <View style={styles.suggestionTexts}>
+                          <Text style={styles.suggestionMain} numberOfLines={1}>{s.main}</Text>
+                          {!!s.secondary && (
+                            <Text style={styles.suggestionSub} numberOfLines={1}>{s.secondary}</Text>
+                          )}
+                        </View>
+                        <Ionicons name="arrow-up-back" size={14} color="#D1D5DB" />
                       </TouchableOpacity>
                     ))}
                   </>
@@ -867,9 +908,14 @@ const styles = StyleSheet.create({
   textarea: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", padding: 14, fontSize: 14, color: "#1F2937", minHeight: 110 },
   inputWrap: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
   input: { flex: 1, fontSize: 14, color: "#1F2937" },
-  suggestionBox: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.primary + "40", marginTop: 4, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.10, shadowRadius: 8, elevation: 5 },
-  suggestionHeader: { fontSize: 11, color: "#9CA3AF", paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4, fontWeight: "600", backgroundColor: "#FAFAFA" },
-  suggestionItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
+  suggestionBox: { backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1.5, borderColor: Colors.primary + "35", marginTop: 4, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.12, shadowRadius: 10, elevation: 6 },
+  suggestionHeaderRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6, backgroundColor: "#F9FAFB", borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
+  suggestionHeader: { fontSize: 11, color: "#9CA3AF", fontWeight: "600" },
+  suggestionItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
+  suggestionIconWrap: { width: 32, height: 32, borderRadius: 8, backgroundColor: Colors.primary + "12", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  suggestionTexts: { flex: 1, gap: 2 },
+  suggestionMain: { fontSize: 14, fontWeight: "600", color: "#1F2937" },
+  suggestionSub: { fontSize: 12, color: "#9CA3AF" },
   suggestionText: { flex: 1, fontSize: 13, color: "#374151", lineHeight: 18 },
   suggestionLoading: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
   suggestionLoadingText: { fontSize: 13, color: "#9CA3AF" },
