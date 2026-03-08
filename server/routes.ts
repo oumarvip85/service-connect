@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "crypto";
 import {
   getUsers, saveUsers, getProviderProfile, saveProviderProfile,
+  getOrders, saveOrders,
   type StoredUser, type StoredProviderProfile,
 } from "./data-store";
 
@@ -157,6 +158,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
     saveUsers(users);
     const { password: _pw, ...userWithoutPw } = users[idx];
     return res.json({ success: true, user: userWithoutPw });
+  });
+
+  app.get("/api/orders", (_req: Request, res: Response) => {
+    return res.json({ orders: getOrders() });
+  });
+
+  app.post("/api/orders", (req: Request, res: Response) => {
+    const order = req.body;
+    if (!order || !order.id) {
+      return res.status(400).json({ error: "Commande invalide." });
+    }
+    const orders = getOrders();
+    const idx = orders.findIndex((o) => o.id === order.id);
+    if (idx >= 0) {
+      orders[idx] = order;
+    } else {
+      orders.push(order);
+    }
+    saveOrders(orders);
+    return res.json({ success: true, order });
+  });
+
+  app.patch("/api/orders/:id", (req: Request, res: Response) => {
+    const orders = getOrders();
+    const idx = orders.findIndex((o) => o.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Commande introuvable." });
+    orders[idx] = { ...orders[idx], ...req.body, id: req.params.id };
+    saveOrders(orders);
+    return res.json({ success: true, order: orders[idx] });
   });
 
   const httpServer = createServer(app);

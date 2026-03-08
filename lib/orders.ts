@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getApiUrl } from "@/lib/query-client";
 
 export type OrderStatus = "pending" | "accepted" | "en_route" | "in_progress" | "completed" | "cancelled";
 
@@ -29,35 +29,32 @@ export interface ServiceOrder {
   price?: number;
 }
 
-const KEY = "@alloservice_orders";
+async function apiFetch(method: string, path: string, body?: unknown): Promise<unknown> {
+  try {
+    const base = getApiUrl();
+    const url = new URL(path, base).toString();
+    const res = await fetch(url, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
 
 export async function getAllOrders(): Promise<ServiceOrder[]> {
-  try {
-    const raw = await AsyncStorage.getItem(KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+  const data = await apiFetch("GET", "/api/orders") as { orders?: ServiceOrder[] } | null;
+  return data?.orders ?? [];
 }
 
 export async function saveOrder(order: ServiceOrder): Promise<void> {
-  const orders = await getAllOrders();
-  const idx = orders.findIndex((o) => o.id === order.id);
-  if (idx >= 0) {
-    orders[idx] = order;
-  } else {
-    orders.push(order);
-  }
-  await AsyncStorage.setItem(KEY, JSON.stringify(orders));
+  await apiFetch("POST", "/api/orders", order);
 }
 
 export async function updateOrder(orderId: string, updates: Partial<ServiceOrder>): Promise<void> {
-  const orders = await getAllOrders();
-  const idx = orders.findIndex((o) => o.id === orderId);
-  if (idx >= 0) {
-    orders[idx] = { ...orders[idx], ...updates };
-    await AsyncStorage.setItem(KEY, JSON.stringify(orders));
-  }
+  await apiFetch("PATCH", `/api/orders/${orderId}`, updates);
 }
 
 export async function getOrdersByClient(clientId: string): Promise<ServiceOrder[]> {

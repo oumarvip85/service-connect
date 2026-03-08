@@ -30,5 +30,74 @@
         "customPending": false
       }
     ]
+  },
+  "005c9821-d9f8-4de7-8b95-79398ea91e43": {
+    "userId": "005c9821-d9f8-4de7-8b95-79398ea91e43",
+    "serviceType": "Ménage à domicile",
+    "serviceLocation": "Abobo",
+    "serviceCategory": "nettoyage",
+    "yearsExperience": "Plus de 10 ans",
+    "description": "Pro",
+    "status": "available",
+    "rating": 0,
+    "totalMissions": 0,
+    "totalRevenue": 0,
+    "skills": [],
+    "isProfileComplete": true,
+    "serviceZones": [
+      "Abobo"
+    ],
+    "serviceZoneCoords": {
+      "latitude": 5.404,
+      "longitude": -4.013
+    },
+    "services": [
+      {
+        "id": "n1",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Ménage à domicile",
+        "basePrice": "5 000",
+        "isCustom": false,
+        "customPending": false
+      }
+    ],
+    "workingHours": {
+      "lundi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "18:00"
+      },
+      "mardi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "18:00"
+      },
+      "mercredi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "18:00"
+      },
+      "jeudi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "18:00"
+      },
+      "vendredi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "18:00"
+      },
+      "samedi": {
+        "enabled": true,
+        "start": "08:00",
+        "end": "14:00"
+      },
+      "dimanche": {
+        "enabled": true,
+        "start": "09:00",
+        "end": "13:00"
+      }
+    }
   }
 }

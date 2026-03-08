@@ -67,3 +67,16 @@ export function saveProviderProfile(userId: string, profile: StoredProviderProfi
   profiles[userId] = profile;
   writeJson("provider-profiles.json", profiles);
 }
+
+export type StoredOrder = {
+  id: string;
+  [key: string]: unknown;
+};
+
+export function getOrders(): StoredOrder[] {
+  return readJson<StoredOrder[]>("orders.json", []);
+}
+
+export function saveOrders(orders: StoredOrder[]): void {
+  writeJson("orders.json", orders);
+}

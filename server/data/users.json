@@ -26,5 +26,33 @@
     "address": "Abobo",
     "createdAt": "2026-03-08",
     "accountStatus": "actif"
+  },
+  {
+    "id": "e7793fa5-68b1-4a24-b63c-2838fc27ec83",
+    "username": "calitr85",
+    "password": "03260560tfJ@.",
+    "role": "client",
+    "firstName": "Cali",
+    "lastName": "Traore",
+    "phone": "+225 07 53 21 45 36",
+    "email": "calitr85@gmail.com",
+    "city": "Abidjan",
+    "address": "Abobo",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
+  },
+  {
+    "id": "005c9821-d9f8-4de7-8b95-79398ea91e43",
+    "username": "oumarvip85",
+    "password": "03260560tfJ@.",
+    "role": "provider",
+    "firstName": "Oumar",
+    "lastName": "Traore",
+    "phone": "+225 07 23 56 14 86",
+    "email": "oumarvip85@gmail.com",
+    "city": "Abidjan",
+    "address": "Abobo",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
   }
 ]
