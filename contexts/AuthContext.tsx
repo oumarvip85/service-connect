@@ -18,6 +18,20 @@ export interface AuthUser {
   createdAt: string;
 }
 
+export type DayKey = "lundi" | "mardi" | "mercredi" | "jeudi" | "vendredi" | "samedi" | "dimanche";
+export interface DaySchedule { enabled: boolean; start: string; end: string; }
+export type WorkingHours = Record<DayKey, DaySchedule>;
+
+export const DEFAULT_WORKING_HOURS: WorkingHours = {
+  lundi:    { enabled: true,  start: "08:00", end: "18:00" },
+  mardi:    { enabled: true,  start: "08:00", end: "18:00" },
+  mercredi: { enabled: true,  start: "08:00", end: "18:00" },
+  jeudi:    { enabled: true,  start: "08:00", end: "18:00" },
+  vendredi: { enabled: true,  start: "08:00", end: "18:00" },
+  samedi:   { enabled: true,  start: "08:00", end: "14:00" },
+  dimanche: { enabled: false, start: "09:00", end: "13:00" },
+};
+
 export interface ProviderProfile {
   userId: string;
   idCardPhoto?: string;
@@ -34,6 +48,7 @@ export interface ProviderProfile {
   totalRevenue: number;
   skills: string[];
   isProfileComplete: boolean;
+  workingHours?: WorkingHours;
 }
 
 export interface RegisterData {

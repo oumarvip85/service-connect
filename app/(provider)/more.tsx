@@ -29,6 +29,12 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
     ],
   },
   {
+    title: "Planning",
+    items: [
+      { icon: "calendar-outline", label: "Mes disponibilités", sublabel: "Jours et horaires de travail", route: "/(provider)/more/availability", color: Colors.success },
+    ],
+  },
+  {
     title: "Finances",
     items: [
       { icon: "arrow-up-circle-outline", label: "Demande de retrait", sublabel: "Retirer mes gains", route: "/(provider)/more/withdrawal", color: Colors.success },

@@ -67,6 +67,7 @@ export default function ProviderLayout() {
       <Tabs.Screen name="more/support" options={{ href: null }} />
       <Tabs.Screen name="more/settings" options={{ href: null }} />
       <Tabs.Screen name="more/profile-edit" options={{ href: null }} />
+      <Tabs.Screen name="more/availability" options={{ href: null }} />
     </Tabs>
   );
 }

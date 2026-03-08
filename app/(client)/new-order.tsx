@@ -11,6 +11,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
+import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
+
+const DAY_INDEX_TO_KEY: DayKey[] = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const DAY_LABELS: Record<DayKey, string> = {
+  lundi: "Lun", mardi: "Mar", mercredi: "Mer", jeudi: "Jeu",
+  vendredi: "Ven", samedi: "Sam", dimanche: "Dim",
+};
 
 const GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
 
@@ -344,6 +351,79 @@ export default function NewOrder() {
                 keyboardType="numbers-and-punctuation"
               />
             </View>
+
+            {/* Availability card */}
+            {(() => {
+              const keys: DayKey[] = ["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"];
+              const wh = DEFAULT_WORKING_HOURS;
+
+              let alertType: "ok" | "warn" | "off" | null = null;
+              let alertMsg = "";
+              if (scheduledDate) {
+                const parts = scheduledDate.split("/");
+                if (parts.length === 3) {
+                  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+                  const dayKey = DAY_INDEX_TO_KEY[d.getDay()];
+                  const daySched = wh[dayKey];
+                  if (!daySched.enabled) {
+                    alertType = "off";
+                    alertMsg = `Les prestataires ne travaillent généralement pas le ${dayKey}. Votre demande sera traitée le prochain jour ouvrable.`;
+                  } else if (scheduledTime) {
+                    const [rh, rm] = scheduledTime.split(":").map(Number);
+                    const [sh, sm] = daySched.start.split(":").map(Number);
+                    const [eh, em] = daySched.end.split(":").map(Number);
+                    const t = rh * 60 + (rm || 0);
+                    const s = sh * 60 + sm;
+                    const e = eh * 60 + em;
+                    if (t < s || t > e) {
+                      alertType = "warn";
+                      alertMsg = `En dehors des heures d'activité (${daySched.start} – ${daySched.end}). Un prestataire vous contactera dès l'ouverture.`;
+                    } else {
+                      alertType = "ok";
+                      alertMsg = `Créneau disponible — prestataires actifs de ${daySched.start} à ${daySched.end} ce jour.`;
+                    }
+                  } else {
+                    alertType = "ok";
+                    alertMsg = `Prestataires disponibles ce ${dayKey} de ${daySched.start} à ${daySched.end}.`;
+                  }
+                }
+              }
+
+              return (
+                <View style={styles.availCard}>
+                  <Text style={styles.availTitle}>Disponibilités des prestataires</Text>
+                  <View style={styles.availGrid}>
+                    {keys.map((k) => {
+                      const active = wh[k].enabled;
+                      return (
+                        <View key={k} style={styles.availDayCol}>
+                          <View style={[styles.availDayBadge, active ? styles.availDayBadgeOn : styles.availDayBadgeOff]}>
+                            <Text style={[styles.availDayLabel, active ? styles.availDayLabelOn : styles.availDayLabelOff]}>
+                              {DAY_LABELS[k]}
+                            </Text>
+                          </View>
+                          {active && (
+                            <Text style={styles.availHours}>{wh[k].start.slice(0,5).replace(":","h")}{"\n"}{wh[k].end.slice(0,5).replace(":","h")}</Text>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                  {alertType && (
+                    <View style={[styles.availAlert, alertType === "ok" ? styles.availAlertOk : alertType === "warn" ? styles.availAlertWarn : styles.availAlertOff]}>
+                      <Ionicons
+                        name={alertType === "ok" ? "checkmark-circle" : alertType === "warn" ? "warning" : "close-circle"}
+                        size={15}
+                        color={alertType === "ok" ? "#065F46" : alertType === "warn" ? "#92400E" : "#991B1B"}
+                      />
+                      <Text style={[styles.availAlertText, alertType === "ok" ? styles.availAlertTextOk : alertType === "warn" ? styles.availAlertTextWarn : styles.availAlertTextOff]}>
+                        {alertMsg}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
           </View>
         )}
 
@@ -552,4 +632,23 @@ const styles = StyleSheet.create({
   calDayToday: { color: Colors.primary, fontWeight: "700" },
   calDismiss: { marginTop: 16, alignItems: "center", paddingVertical: 12, borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14 },
   calDismissText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
+  availCard: { marginTop: 20, backgroundColor: "#FFF", borderRadius: 16, padding: 14, borderWidth: 1.5, borderColor: "#E5E7EB" },
+  availTitle: { fontSize: 13, fontWeight: "700", color: "#374151", marginBottom: 12 },
+  availGrid: { flexDirection: "row", justifyContent: "space-between" },
+  availDayCol: { alignItems: "center", gap: 4 },
+  availDayBadge: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  availDayBadgeOn: { backgroundColor: Colors.primary + "18" },
+  availDayBadgeOff: { backgroundColor: "#F3F4F6" },
+  availDayLabel: { fontSize: 11, fontWeight: "700" },
+  availDayLabelOn: { color: Colors.primary },
+  availDayLabelOff: { color: "#D1D5DB" },
+  availHours: { fontSize: 9, color: "#6B7280", textAlign: "center", lineHeight: 13 },
+  availAlert: { flexDirection: "row", alignItems: "flex-start", gap: 8, borderRadius: 10, padding: 10, marginTop: 12 },
+  availAlertOk: { backgroundColor: "#D1FAE5" },
+  availAlertWarn: { backgroundColor: "#FEF3C7" },
+  availAlertOff: { backgroundColor: "#FEE2E2" },
+  availAlertText: { flex: 1, fontSize: 12, lineHeight: 17 },
+  availAlertTextOk: { color: "#065F46" },
+  availAlertTextWarn: { color: "#92400E" },
+  availAlertTextOff: { color: "#991B1B" },
 });
