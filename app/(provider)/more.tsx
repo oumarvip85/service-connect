@@ -132,7 +132,7 @@ export default function MoreScreen() {
             </View>
             <TouchableOpacity
               style={styles.addServiceFAB}
-              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push("/(provider)/more/profile-edit"); }}
+              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push("/(provider)/more/profile-edit?addService=1"); }}
             >
               <Ionicons name="add" size={20} color="#fff" />
               <Text style={styles.addServiceFABText}>Ajouter</Text>

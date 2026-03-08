@@ -5,7 +5,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -24,6 +24,8 @@ export default function ProfileEditScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const { user, providerProfile, updateUserProfile, updateProviderProfile } = useAuth();
+  const params = useLocalSearchParams<{ addService?: string }>();
+  const isAddServiceMode = params.addService === "1";
 
   const [photo, setPhoto] = useState(user?.profilePhoto);
   const [firstName, setFirstName] = useState(user?.firstName || "");
@@ -71,7 +73,9 @@ export default function ProfileEditScreen() {
       }
     } catch { setGpsLoading(false); }
   };
-  const [activeTab, setActiveTab] = useState<"personal" | "professional" | "documents">("personal");
+  const [activeTab, setActiveTab] = useState<"personal" | "professional" | "documents">(
+    isAddServiceMode ? "professional" : "personal"
+  );
 
   const [idCardPhoto, setIdCardPhoto] = useState(providerProfile?.idCardPhoto);
   const [selfieWithId, setSelfieWithId] = useState(providerProfile?.selfieWithId);
@@ -95,7 +99,7 @@ export default function ProfileEditScreen() {
 
   const [services, setServices] = useState<ProviderService[]>(buildInitialServices);
 
-  const [addServiceOpen, setAddServiceOpen] = useState(false);
+  const [addServiceOpen, setAddServiceOpen] = useState(isAddServiceMode);
   const [pickCategoryId, setPickCategoryId] = useState("");
   const [pickServiceId, setPickServiceId] = useState("");
   const [pickServiceName, setPickServiceName] = useState("");
@@ -244,35 +248,41 @@ export default function ProfileEditScreen() {
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </Pressable>
-          <Text style={styles.headerTitle}>Modifier le profil</Text>
+          <Text style={styles.headerTitle}>
+            {isAddServiceMode ? "Ajouter un service" : "Modifier le profil"}
+          </Text>
           <Pressable style={styles.saveHeaderBtn} onPress={handleSave} disabled={isSaving}>
             <Text style={styles.saveHeaderBtnText}>{isSaving ? "..." : "Sauvegarder"}</Text>
           </Pressable>
         </View>
 
-        <View style={styles.avatarSection}>
-          <Pressable style={styles.avatar} onPress={() => pickImage((uri) => setPhoto(uri))}>
-            {photo ? (
-              <Image source={{ uri: photo }} style={styles.avatarImg} />
-            ) : (
-              <Text style={styles.avatarText}>{(firstName[0] || "") + (lastName[0] || "")}</Text>
-            )}
-            <View style={styles.avatarOverlay}>
-              <Ionicons name="camera" size={18} color="#fff" />
-            </View>
-          </Pressable>
-          <Text style={styles.avatarHint}>Appuyer pour changer la photo</Text>
-        </View>
+        {!isAddServiceMode && (
+          <View style={styles.avatarSection}>
+            <Pressable style={styles.avatar} onPress={() => pickImage((uri) => setPhoto(uri))}>
+              {photo ? (
+                <Image source={{ uri: photo }} style={styles.avatarImg} />
+              ) : (
+                <Text style={styles.avatarText}>{(firstName[0] || "") + (lastName[0] || "")}</Text>
+              )}
+              <View style={styles.avatarOverlay}>
+                <Ionicons name="camera" size={18} color="#fff" />
+              </View>
+            </Pressable>
+            <Text style={styles.avatarHint}>Appuyer pour changer la photo</Text>
+          </View>
+        )}
       </LinearGradient>
 
-      <View style={styles.tabBar}>
-        {tabs.map((t) => (
-          <Pressable key={t.id} style={[styles.tab, activeTab === t.id && styles.tabActive]} onPress={() => setActiveTab(t.id)}>
-            <Ionicons name={t.icon as any} size={16} color={activeTab === t.id ? Colors.primary : Colors.light.textTertiary} />
-            <Text style={[styles.tabText, activeTab === t.id && styles.tabTextActive]}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {!isAddServiceMode && (
+        <View style={styles.tabBar}>
+          {tabs.map((t) => (
+            <Pressable key={t.id} style={[styles.tab, activeTab === t.id && styles.tabActive]} onPress={() => setActiveTab(t.id)}>
+              <Ionicons name={t.icon as any} size={16} color={activeTab === t.id ? Colors.primary : Colors.light.textTertiary} />
+              <Text style={[styles.tabText, activeTab === t.id && styles.tabTextActive]}>{t.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
         {activeTab === "personal" && (
@@ -502,7 +512,7 @@ export default function ProfileEditScreen() {
               )}
             </View>
 
-            <View style={styles.card}>
+            {!isAddServiceMode && <View style={styles.card}>
               <View style={styles.cardZoneHeader}>
                 <View>
                   <Text style={styles.cardTitle}>Zones de service</Text>
@@ -543,9 +553,9 @@ export default function ProfileEditScreen() {
                   );
                 })}
               </View>
-            </View>
+            </View>}
 
-            <View style={styles.card}>
+            {!isAddServiceMode && <View style={styles.card}>
               <Text style={styles.cardTitle}>Description du service</Text>
               <View style={[styles.inputWrapper, { height: 100, alignItems: "flex-start", paddingVertical: 12 }]}>
                 <TextInput
@@ -558,9 +568,9 @@ export default function ProfileEditScreen() {
                   numberOfLines={4}
                 />
               </View>
-            </View>
+            </View>}
 
-            <View style={styles.card}>
+            {!isAddServiceMode && <View style={styles.card}>
               <Text style={styles.cardTitle}>Compétences</Text>
               <Text style={styles.cardSub}>Sélectionnez ce qui vous correspond</Text>
               <View style={styles.skillsGrid}>
@@ -575,7 +585,7 @@ export default function ProfileEditScreen() {
                   </Pressable>
                 ))}
               </View>
-            </View>
+            </View>}
           </>
         )}
 
