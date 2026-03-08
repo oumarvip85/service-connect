@@ -1,15 +1,34 @@
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Platform,
+  TextInput, Platform, Modal, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
+import NativeMap from "@/components/NativeMap";
+
+const GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
+
+const ZONE_COORDS: Record<string, { latitude: number; longitude: number }> = {
+  Cocody: { latitude: 5.3500, longitude: -3.9833 },
+  Plateau: { latitude: 5.3167, longitude: -4.0333 },
+  Yopougon: { latitude: 5.3667, longitude: -4.1000 },
+  Adjamé: { latitude: 5.3667, longitude: -4.0333 },
+  Abobo: { latitude: 5.4333, longitude: -4.0167 },
+  Marcory: { latitude: 5.2833, longitude: -4.0167 },
+  Treichville: { latitude: 5.2833, longitude: -4.0000 },
+  Koumassi: { latitude: 5.2833, longitude: -3.9667 },
+  "Port-Bouet": { latitude: 5.2500, longitude: -3.9167 },
+  Bingerville: { latitude: 5.3667, longitude: -3.8833 },
+};
+
+const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const DAYS_FR = ["L", "M", "M", "J", "V", "S", "D"];
 
 const SERVICE_CATEGORIES = [
   { id: "plomberie", label: "Plomberie", icon: "water" },
@@ -35,6 +54,18 @@ const PAYMENT_MODES = [
   { id: "cash", label: "Espèces", icon: "cash" },
 ];
 
+function buildCalendarDays(month: number, year: number) {
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = new Date(year, month, 1).getDay();
+  const adjustedFirst = (firstDay + 6) % 7;
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < adjustedFirst; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  return cells;
+}
+
+function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
+
 export default function NewOrder() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -46,6 +77,7 @@ export default function NewOrder() {
   const [selectedCategoryLabel, setSelectedCategoryLabel] = useState(params.categoryLabel || "");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
+  const [addressSuggestions, setAddressSuggestions] = useState<string[]>([]);
   const [selectedZone, setSelectedZone] = useState("");
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
@@ -53,6 +85,63 @@ export default function NewOrder() {
   const [isLoading, setIsLoading] = useState(false);
   const [stepError, setStepError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+
+  const [showCalendar, setShowCalendar] = useState(false);
+  const today = new Date();
+  const [calMonth, setCalMonth] = useState(today.getMonth());
+  const [calYear, setCalYear] = useState(today.getFullYear());
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const fetchAddressSuggestions = (text: string) => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (text.length < 3) { setAddressSuggestions([]); return; }
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&location=5.3364,-4.0267&radius=30000&key=${GOOGLE_MAPS_KEY}&language=fr&components=country:ci`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.predictions) {
+          setAddressSuggestions(data.predictions.map((p: any) => p.description as string));
+        }
+      } catch {
+        setAddressSuggestions([]);
+      }
+    }, 400);
+  };
+
+  const handleAddressChange = (text: string) => {
+    setAddress(text);
+    fetchAddressSuggestions(text);
+  };
+
+  const selectAddress = (addr: string) => {
+    setAddress(addr);
+    setAddressSuggestions([]);
+  };
+
+  const selectDay = (day: number) => {
+    setScheduledDate(`${pad(day)}/${pad(calMonth + 1)}/${calYear}`);
+    setShowCalendar(false);
+  };
+
+  const prevMonth = () => {
+    if (calMonth === 0) { setCalMonth(11); setCalYear(y => y - 1); }
+    else setCalMonth(m => m - 1);
+  };
+
+  const nextMonth = () => {
+    if (calMonth === 11) { setCalMonth(0); setCalYear(y => y + 1); }
+    else setCalMonth(m => m + 1);
+  };
+
+  const isPastDay = (day: number) => {
+    const d = new Date(calYear, calMonth, day);
+    const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return d < t;
+  };
+
+  const calDays = buildCalendarDays(calMonth, calYear);
 
   if (!user) {
     return (
@@ -78,7 +167,6 @@ export default function NewOrder() {
   const handleSubmit = async () => {
     setStepError("");
     if (!paymentMode) { setStepError("Veuillez choisir un mode de paiement."); return; }
-
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 1200));
     setIsLoading(false);
@@ -107,6 +195,8 @@ export default function NewOrder() {
       </View>
     );
   }
+
+  const zoneCoord = ZONE_COORDS[selectedZone];
 
   return (
     <View style={styles.container}>
@@ -179,9 +269,24 @@ export default function NewOrder() {
                 placeholder="Ex: Rue des Jardins, Riviera 3"
                 placeholderTextColor="#9CA3AF"
                 value={address}
-                onChangeText={setAddress}
+                onChangeText={handleAddressChange}
               />
+              {address.length > 0 && (
+                <TouchableOpacity onPress={() => { setAddress(""); setAddressSuggestions([]); }}>
+                  <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+                </TouchableOpacity>
+              )}
             </View>
+            {addressSuggestions.length > 0 && (
+              <View style={styles.suggestionBox}>
+                {addressSuggestions.map((s, i) => (
+                  <TouchableOpacity key={i} style={styles.suggestionItem} onPress={() => selectAddress(s)}>
+                    <Ionicons name="location-outline" size={14} color={Colors.primary} />
+                    <Text style={styles.suggestionText} numberOfLines={2}>{s}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
 
             <Text style={styles.fieldLabel}>Zone / Commune *</Text>
             <View style={styles.zonesGrid}>
@@ -196,18 +301,36 @@ export default function NewOrder() {
               ))}
             </View>
 
+            {zoneCoord && (
+              <View style={styles.mapContainer}>
+                <NativeMap
+                  latitude={zoneCoord.latitude}
+                  longitude={zoneCoord.longitude}
+                  title={selectedZone}
+                  subtitle="Abidjan"
+                  height={160}
+                />
+                <View style={styles.mapLabel}>
+                  <Ionicons name="location" size={12} color={Colors.primary} />
+                  <Text style={styles.mapLabelText}>{selectedZone}, Abidjan</Text>
+                </View>
+              </View>
+            )}
+
             <Text style={styles.fieldLabel}>Date souhaitée (optionnel)</Text>
-            <View style={styles.inputWrap}>
-              <Ionicons name="calendar-outline" size={18} color="#9CA3AF" />
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: 08/03/2026"
-                placeholderTextColor="#9CA3AF"
-                value={scheduledDate}
-                onChangeText={setScheduledDate}
-                keyboardType="numbers-and-punctuation"
-              />
-            </View>
+            <TouchableOpacity style={styles.inputWrap} onPress={() => setShowCalendar(true)} activeOpacity={0.7}>
+              <Ionicons name="calendar-outline" size={18} color={scheduledDate ? Colors.primary : "#9CA3AF"} />
+              <Text style={[styles.input, { color: scheduledDate ? "#1F2937" : "#9CA3AF", paddingVertical: 0 }]}>
+                {scheduledDate || "Choisir une date"}
+              </Text>
+              {scheduledDate ? (
+                <TouchableOpacity onPress={() => setScheduledDate("")}>
+                  <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+                </TouchableOpacity>
+              ) : (
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              )}
+            </TouchableOpacity>
 
             <Text style={styles.fieldLabel}>Heure souhaitée (optionnel)</Text>
             <View style={styles.inputWrap}>
@@ -293,11 +416,59 @@ export default function NewOrder() {
             onPress={handleSubmit}
             disabled={isLoading}
           >
-            <Ionicons name="send" size={18} color="#FFF" />
+            {isLoading ? <ActivityIndicator size="small" color="#FFF" /> : <Ionicons name="send" size={18} color="#FFF" />}
             <Text style={styles.nextBtnText}>{isLoading ? "Envoi en cours..." : "Envoyer la demande"}</Text>
           </TouchableOpacity>
         )}
       </View>
+
+      <Modal visible={showCalendar} transparent animationType="slide" onRequestClose={() => setShowCalendar(false)}>
+        <TouchableOpacity style={styles.calOverlay} activeOpacity={1} onPress={() => setShowCalendar(false)}>
+          <TouchableOpacity activeOpacity={1} style={styles.calSheet}>
+            <View style={styles.calHeader}>
+              <TouchableOpacity onPress={prevMonth} style={styles.calNavBtn}>
+                <Ionicons name="chevron-back" size={22} color={Colors.navy} />
+              </TouchableOpacity>
+              <Text style={styles.calMonthTitle}>{MONTHS_FR[calMonth]} {calYear}</Text>
+              <TouchableOpacity onPress={nextMonth} style={styles.calNavBtn}>
+                <Ionicons name="chevron-forward" size={22} color={Colors.navy} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calDaysRow}>
+              {DAYS_FR.map((d, i) => (
+                <Text key={i} style={styles.calDayHeader}>{d}</Text>
+              ))}
+            </View>
+
+            <View style={styles.calGrid}>
+              {calDays.map((day, i) => {
+                if (!day) return <View key={i} style={styles.calCell} />;
+                const past = isPastDay(day);
+                const isToday = day === today.getDate() && calMonth === today.getMonth() && calYear === today.getFullYear();
+                const selected = scheduledDate === `${pad(day)}/${pad(calMonth + 1)}/${calYear}`;
+                return (
+                  <TouchableOpacity
+                    key={i}
+                    style={[styles.calCell, selected && styles.calCellSelected, isToday && !selected && styles.calCellToday]}
+                    onPress={() => !past && selectDay(day)}
+                    disabled={past}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.calDayText, past && styles.calDayPast, selected && styles.calDaySelected, isToday && !selected && styles.calDayToday]}>
+                      {day}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity style={styles.calDismiss} onPress={() => setShowCalendar(false)}>
+              <Text style={styles.calDismissText}>Fermer</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
@@ -327,19 +498,23 @@ const styles = StyleSheet.create({
   textarea: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", padding: 14, fontSize: 14, color: "#1F2937", minHeight: 110 },
   inputWrap: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
   input: { flex: 1, fontSize: 14, color: "#1F2937" },
+  suggestionBox: { backgroundColor: "#FFF", borderRadius: 12, borderWidth: 1.5, borderColor: "#E5E7EB", marginTop: 4, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 4 },
+  suggestionItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
+  suggestionText: { flex: 1, fontSize: 13, color: "#374151" },
   zonesGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   zoneChip: { backgroundColor: "#FFF", borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
   zoneChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   zoneText: { fontSize: 13, fontWeight: "500", color: "#6B7280" },
   zoneTextActive: { color: "#FFF" },
+  mapContainer: { marginTop: 16, borderRadius: 16, overflow: "hidden", borderWidth: 1.5, borderColor: "#E5E7EB" },
+  map: { width: "100%", height: 160 },
+  mapLabel: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFF", paddingHorizontal: 12, paddingVertical: 8 },
+  mapLabelText: { fontSize: 12, fontWeight: "600", color: Colors.primary },
   summaryCard: { backgroundColor: "#FFF", borderRadius: 16, padding: 16, marginBottom: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   summaryTitle: { fontSize: 15, fontWeight: "700", color: "#1F2937", marginBottom: 12 },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
-  summaryTotal: { borderBottomWidth: 0, marginTop: 4 },
   summaryKey: { fontSize: 13, color: "#6B7280" },
   summaryVal: { fontSize: 13, fontWeight: "600", color: "#1F2937" },
-  summaryTotalKey: { fontSize: 13, fontWeight: "700", color: Colors.primary },
-  summaryTotalVal: { fontSize: 13, fontWeight: "700", color: Colors.primary },
   paymentCard: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#FFF", borderRadius: 12, padding: 16, marginBottom: 10, borderWidth: 1.5, borderColor: "#E5E7EB" },
   paymentCardActive: { borderColor: Colors.primary, backgroundColor: Colors.primary + "08" },
   paymentLabel: { fontSize: 14, fontWeight: "600", color: "#374151" },
@@ -360,4 +535,21 @@ const styles = StyleSheet.create({
   successBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
   successBtnOutline: { borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32, width: "100%", alignItems: "center" },
   successBtnOutlineText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
+  calOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  calSheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
+  calHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
+  calNavBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#F3F4F6", alignItems: "center", justifyContent: "center" },
+  calMonthTitle: { fontSize: 17, fontWeight: "700", color: Colors.navy },
+  calDaysRow: { flexDirection: "row", marginBottom: 8 },
+  calDayHeader: { flex: 1, textAlign: "center", fontSize: 12, fontWeight: "700", color: "#9CA3AF" },
+  calGrid: { flexDirection: "row", flexWrap: "wrap" },
+  calCell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 20 },
+  calCellSelected: { backgroundColor: Colors.primary },
+  calCellToday: { backgroundColor: Colors.primary + "15" },
+  calDayText: { fontSize: 14, fontWeight: "500", color: "#1F2937" },
+  calDayPast: { color: "#D1D5DB" },
+  calDaySelected: { color: "#FFF", fontWeight: "700" },
+  calDayToday: { color: Colors.primary, fontWeight: "700" },
+  calDismiss: { marginTop: 16, alignItems: "center", paddingVertical: 12, borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14 },
+  calDismissText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
 });

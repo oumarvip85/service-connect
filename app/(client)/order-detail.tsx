@@ -6,6 +6,20 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import Colors from "@/constants/colors";
+import NativeMap from "@/components/NativeMap";
+
+const ZONE_COORDS: Record<string, { latitude: number; longitude: number }> = {
+  Cocody: { latitude: 5.3500, longitude: -3.9833 },
+  Plateau: { latitude: 5.3167, longitude: -4.0333 },
+  Yopougon: { latitude: 5.3667, longitude: -4.1000 },
+  Adjamé: { latitude: 5.3667, longitude: -4.0333 },
+  Abobo: { latitude: 5.4333, longitude: -4.0167 },
+  Marcory: { latitude: 5.2833, longitude: -4.0167 },
+  Treichville: { latitude: 5.2833, longitude: -4.0000 },
+  Koumassi: { latitude: 5.2833, longitude: -3.9667 },
+  "Port-Bouet": { latitude: 5.2500, longitude: -3.9167 },
+  Bingerville: { latitude: 5.3667, longitude: -3.8833 },
+};
 
 const STATUS_STEPS = [
   { key: "pending", label: "Demande envoyée", sub: "En attente d'un prestataire" },
@@ -39,6 +53,7 @@ export default function OrderDetail() {
 
   const order = MOCK_DETAIL;
   const currentStepIdx = STATUS_STEPS.findIndex((s) => s.key === order.status);
+  const zoneCoord = ZONE_COORDS[order.zone] ?? ZONE_COORDS["Cocody"];
 
   return (
     <View style={styles.container}>
@@ -85,6 +100,36 @@ export default function OrderDetail() {
               </View>
             );
           })}
+        </View>
+
+        <View style={styles.mapCard}>
+          <View style={styles.mapCardHeader}>
+            <Ionicons name="location" size={16} color={Colors.primary} />
+            <Text style={styles.mapCardTitle}>Localisation</Text>
+            <Text style={styles.mapCardZone}>{order.zone}</Text>
+          </View>
+          <NativeMap
+            latitude={zoneCoord.latitude}
+            longitude={zoneCoord.longitude}
+            title={order.address}
+            subtitle={order.zone}
+            providerLatitude={order.providerName ? zoneCoord.latitude + 0.005 : undefined}
+            providerLongitude={order.providerName ? zoneCoord.longitude + 0.004 : undefined}
+            providerTitle={order.providerName ?? undefined}
+            height={180}
+          />
+          <View style={styles.mapLegend}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: Colors.primary }]} />
+              <Text style={styles.legendText}>Votre adresse</Text>
+            </View>
+            {order.providerName && (
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: "#10B981" }]} />
+                <Text style={styles.legendText}>Prestataire</Text>
+              </View>
+            )}
+          </View>
         </View>
 
         {order.providerName && (
@@ -174,6 +219,15 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   card: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   cardTitle: { fontSize: 16, fontWeight: "700", color: "#1F2937", marginBottom: 16 },
+  mapCard: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
+  mapCardHeader: { flexDirection: "row", alignItems: "center", gap: 6, padding: 14, paddingBottom: 10 },
+  mapCardTitle: { fontSize: 15, fontWeight: "700", color: "#1F2937", flex: 1 },
+  mapCardZone: { fontSize: 12, fontWeight: "600", color: Colors.primary, backgroundColor: Colors.primary + "15", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+  map: { width: "100%", height: 180 },
+  mapLegend: { flexDirection: "row", gap: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendText: { fontSize: 12, color: "#6B7280", fontWeight: "500" },
   stepRow: { flexDirection: "row", marginBottom: 4 },
   stepLeft: { alignItems: "center", marginRight: 14, width: 28 },
   stepCircle: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#E5E7EB", alignItems: "center", justifyContent: "center" },

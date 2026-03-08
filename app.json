@@ -19,6 +19,11 @@
     },
     "android": {
       "package": "com.alloservice.app",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyByxqCx1lxBips8cs6glZ73xD4sMSOr4WI"
+        }
+      },
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

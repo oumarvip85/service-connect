@@ -6,7 +6,9 @@
 - **Backend**: Express.js + TypeScript (port 5000)
 - **Persistance**: AsyncStorage (côté client) + PostgreSQL via Drizzle ORM (côté serveur)
 - **State**: React Query + React Context (AuthContext)
-- **UI**: Inter fonts, LinearGradient, Ionicons, expo-haptics
+- **UI**: Inter fonts, LinearGradient, Ionicons, expo-haptics, react-native-maps (v1.18.0)
+- **Maps**: Google Maps API (EXPO_PUBLIC_GOOGLE_MAPS_KEY), coordonnées Abidjan/zones hardcodées, NativeMap avec fallback web
+- **Géolocalisation**: Google Places Autocomplete API pour adresse (new-order), cartes zone + prestataire (order-detail)
 
 ## Identifiants Admin
 
