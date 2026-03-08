@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "id": "c45038ac-a306-4604-affa-82524831b9e5",
+    "username": "Gombotr85",
+    "password": "03260560tfJ@.",
+    "role": "provider",
+    "firstName": "Gombo",
+    "lastName": "Traore",
+    "phone": "+225 07 42 13 85 23",
+    "email": "gombotr85@gmail.com",
+    "city": "Abidjan",
+    "address": "Abobo",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
+  },
+  {
+    "id": "d9583b82-e410-45f7-817d-7b41183691cb",
+    "username": "lamitr85",
+    "password": "03260560tfJ@.",
+    "role": "client",
+    "firstName": "Lami",
+    "lastName": "Traore",
+    "phone": "+225 01 54 17 83 60",
+    "email": "lamitr85@gmail.com",
+    "city": "Abidjan",
+    "address": "Abobo",
+    "createdAt": "2026-03-08",
+    "accountStatus": "actif"
+  }
+]
