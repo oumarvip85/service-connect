@@ -39,6 +39,7 @@ export default function ProfileEditScreen() {
     return [];
   });
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsAddrLoading, setGpsAddrLoading] = useState(false);
   const [selectedSkills, setSelectedSkills] = useState<string[]>(providerProfile?.skills || []);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -72,6 +73,41 @@ export default function ProfileEditScreen() {
         setGpsLoading(false);
       }
     } catch { setGpsLoading(false); }
+  };
+
+  const handleGPSAddress = async () => {
+    setGpsAddrLoading(true);
+    const doReverse = async (lat: number, lng: number) => {
+      const res = await fetch(
+        `https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=fr`,
+        { headers: { "User-Agent": "AlloService/1.0" } }
+      );
+      const data = await res.json() as { features?: Array<{ properties: { name?: string; street?: string; housenumber?: string; district?: string; state?: string } }> };
+      const feat = data.features?.[0];
+      if (!feat) return;
+      const p = feat.properties;
+      const parts: string[] = [];
+      if (p.housenumber && p.street) parts.push(`${p.housenumber} ${p.street}`);
+      else if (p.street) parts.push(p.street);
+      else if (p.name) parts.push(p.name);
+      if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
+      if (parts.length > 0) setAddress(parts.join(", "));
+    };
+    try {
+      if (Platform.OS === "web") {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => doReverse(pos.coords.latitude, pos.coords.longitude).finally(() => setGpsAddrLoading(false)),
+          () => setGpsAddrLoading(false),
+          { timeout: 10000 }
+        );
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted") { setGpsAddrLoading(false); return; }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        await doReverse(loc.coords.latitude, loc.coords.longitude);
+        setGpsAddrLoading(false);
+      }
+    } catch { setGpsAddrLoading(false); }
   };
   const [activeTab, setActiveTab] = useState<"personal" | "professional" | "documents">(
     isAddServiceMode ? "professional" : "personal"
@@ -291,7 +327,6 @@ export default function ProfileEditScreen() {
               { label: "Prénom", value: firstName, setter: setFirstName, placeholder: "Votre prénom" },
               { label: "Nom", value: lastName, setter: setLastName, placeholder: "Votre nom" },
               { label: "Téléphone", value: phone, setter: setPhone, placeholder: "+225 07 XX XX XX", keyboard: "phone-pad" },
-              { label: "Adresse", value: address, setter: setAddress, placeholder: "Votre adresse" },
             ].map((field) => (
               <View key={field.label} style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>{field.label}</Text>
@@ -307,6 +342,30 @@ export default function ProfileEditScreen() {
                 </View>
               </View>
             ))}
+            <View style={styles.inputGroup}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                <Text style={styles.inputLabel}>Adresse</Text>
+                <Pressable
+                  style={styles.gpsPillBtn}
+                  onPress={handleGPSAddress}
+                  disabled={gpsAddrLoading}
+                >
+                  {gpsAddrLoading
+                    ? <ActivityIndicator size="small" color={Colors.primary} style={{ marginRight: 4 }} />
+                    : <Ionicons name="navigate" size={12} color={Colors.primary} style={{ marginRight: 4 }} />}
+                  <Text style={styles.gpsPillText}>{gpsAddrLoading ? "Localisation..." : "Ma position"}</Text>
+                </Pressable>
+              </View>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.inputField}
+                  placeholder="Votre adresse"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={address}
+                  onChangeText={setAddress}
+                />
+              </View>
+            </View>
           </View>
         )}
 
@@ -678,6 +737,8 @@ const styles = StyleSheet.create({
   inputWrapper: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, height: 50 },
   inputField: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
   inputText: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
+  gpsPillBtn: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.primary + "12", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: Colors.primary + "30" },
+  gpsPillText: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: Colors.primary },
   catDot: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center", marginRight: 10 },
   dropdown: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, overflow: "hidden" },
   dropdownItem: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: Colors.light.border },

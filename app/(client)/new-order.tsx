@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
+import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { saveOrder, ServiceOrder } from "@/lib/orders";
 import { useAuth } from "@/contexts/AuthContext";
@@ -247,6 +248,33 @@ async function googleNewPlacesAutocomplete(text: string, city: string, key: stri
   return results;
 }
 
+function findNearestCity(lat: number, lng: number): string {
+  let nearest = "Abidjan";
+  let minDist = Infinity;
+  for (const [city, coords] of Object.entries(CITY_COORDS)) {
+    const d = (lat - coords.lat) ** 2 + (lng - coords.lng) ** 2;
+    if (d < minDist) { minDist = d; nearest = city; }
+  }
+  return nearest;
+}
+
+async function reverseGeocodePhoton(lat: number, lng: number): Promise<string> {
+  const res = await fetch(
+    `https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}&lang=fr`,
+    { headers: { "User-Agent": "AlloService/1.0" } }
+  );
+  const data = await res.json() as { features?: PhotonFeature[] };
+  const feat = data.features?.[0];
+  if (!feat) return "";
+  const p = feat.properties;
+  const parts: string[] = [];
+  if (p.housenumber && p.street) parts.push(`${p.housenumber} ${p.street}`);
+  else if (p.street) parts.push(p.street);
+  else if (p.name) parts.push(p.name);
+  if (p.district && !parts.join(" ").includes(p.district)) parts.push(p.district);
+  return parts.join(", ");
+}
+
 async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
   const queries = [`${text}, ${city}, Côte d'Ivoire`, `${text}, Côte d'Ivoire`];
   const seen = new Set<string>();
@@ -297,6 +325,7 @@ export default function NewOrder() {
   const [selectedProviderId, setSelectedProviderId] = useState<string>("");
   const [loadingProviders, setLoadingProviders] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const today = new Date();
@@ -440,6 +469,31 @@ export default function NewOrder() {
     setAddress(full);
     setAddressSuggestions([]);
     setLoadingSuggestions(false);
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setGpsLoading(true);
+    const doReverse = async (lat: number, lng: number) => {
+      const city = findNearestCity(lat, lng);
+      if (city) setSelectedZone(city);
+      const addr = await reverseGeocodePhoton(lat, lng);
+      if (addr) { setAddress(addr); setAddressSuggestions([]); }
+      setGpsLoading(false);
+    };
+    try {
+      if (Platform.OS === "web") {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => doReverse(pos.coords.latitude, pos.coords.longitude).catch(() => setGpsLoading(false)),
+          () => setGpsLoading(false),
+          { timeout: 10000 }
+        );
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted") { setGpsLoading(false); return; }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        await doReverse(loc.coords.latitude, loc.coords.longitude);
+      }
+    } catch { setGpsLoading(false); }
   };
 
   const selectDay = (day: number) => {
@@ -648,7 +702,20 @@ export default function NewOrder() {
               <Ionicons name="chevron-down" size={16} color="#9CA3AF" />
             </TouchableOpacity>
 
-            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Adresse exacte *</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 16, marginBottom: 6 }}>
+              <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>Adresse exacte *</Text>
+              <TouchableOpacity
+                style={styles.gpsPillBtn}
+                onPress={handleUseCurrentLocation}
+                disabled={gpsLoading}
+                activeOpacity={0.7}
+              >
+                {gpsLoading
+                  ? <ActivityIndicator size="small" color={Colors.primary} style={{ marginRight: 4 }} />
+                  : <Ionicons name="navigate" size={13} color={Colors.primary} style={{ marginRight: 4 }} />}
+                <Text style={styles.gpsPillText}>{gpsLoading ? "Localisation..." : "Ma position"}</Text>
+              </TouchableOpacity>
+            </View>
             <View style={styles.inputWrap}>
               <Ionicons name="location-outline" size={18} color="#9CA3AF" />
               <TextInput
@@ -657,7 +724,7 @@ export default function NewOrder() {
                 placeholderTextColor="#9CA3AF"
                 value={address}
                 onChangeText={handleAddressChange}
-                editable={!!selectedZone}
+                editable={!!selectedZone || gpsLoading}
               />
               {address.length > 0 && (
                 <TouchableOpacity onPress={() => { setAddress(""); setAddressSuggestions([]); }}>
@@ -1200,6 +1267,8 @@ const styles = StyleSheet.create({
   successBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
   successBtnOutline: { borderWidth: 1.5, borderColor: "#E5E7EB", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32, width: "100%", alignItems: "center" },
   successBtnOutlineText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
+  gpsPillBtn: { flexDirection: "row", alignItems: "center", backgroundColor: Colors.primary + "12", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: Colors.primary + "30" },
+  gpsPillText: { fontSize: 12, fontWeight: "600", color: Colors.primary },
   calOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
   calSheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
   calHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
