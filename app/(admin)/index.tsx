@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,28 +6,16 @@ import {
   ScrollView,
   Pressable,
   Platform,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
-
-const STATS = [
-  { label: "Commandes aujourd'hui", value: "47", icon: "receipt-outline", color: Colors.primary, change: "+12%" },
-  { label: "Revenus du mois", value: "2 845 000", suffix: " FCFA", icon: "cash-outline", color: Colors.success, change: "+8.3%" },
-  { label: "Prestataires actifs", value: "128", icon: "construct-outline", color: Colors.info, change: "+3" },
-  { label: "Clients inscrits", value: "1 243", icon: "people-outline", color: Colors.accent, change: "+24" },
-];
-
-const RECENT_ORDERS = [
-  { id: "CMD-2847", client: "Konan Yao", service: "Plomberie", amount: "15 000 FCFA", status: "En cours", statusColor: Colors.info },
-  { id: "CMD-2846", client: "Aminata Diallo", service: "Ménage", amount: "8 000 FCFA", status: "Terminé", statusColor: Colors.success },
-  { id: "CMD-2845", client: "Jean Kouassi", service: "Électricité", amount: "22 000 FCFA", status: "En attente", statusColor: Colors.accent },
-  { id: "CMD-2844", client: "Fatou Traoré", service: "Livraison", amount: "3 500 FCFA", status: "Annulé", statusColor: Colors.error },
-  { id: "CMD-2843", client: "Moussa Bakayoko", service: "Taxi", amount: "4 200 FCFA", status: "Terminé", statusColor: Colors.success },
-];
+import { getAllOrders, ServiceOrder, formatRelativeTime } from "@/lib/orders";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const QUICK_ACTIONS = [
   { label: "Prestataires", icon: "construct", route: "/providers", color: Colors.info },
@@ -38,10 +26,70 @@ const QUICK_ACTIONS = [
   { label: "Paramètres", icon: "settings", route: "/settings", color: "#EC4899" },
 ];
 
+const STATUS_COLORS: Record<string, string> = {
+  pending: Colors.accent,
+  accepted: Colors.info,
+  en_route: Colors.warning,
+  in_progress: Colors.primary,
+  completed: Colors.success,
+  cancelled: Colors.error,
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "En attente",
+  accepted: "Acceptée",
+  en_route: "En route",
+  in_progress: "En cours",
+  completed: "Terminée",
+  cancelled: "Annulée",
+};
+
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+
+  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState<ServiceOrder[]>([]);
+  const [userCount, setUserCount] = useState(0);
+  const [providerCount, setProviderCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setLoading(true);
+      Promise.all([
+        getAllOrders(),
+        AsyncStorage.getItem("@alloservice_users"),
+      ]).then(([allOrders, usersRaw]) => {
+        setOrders(allOrders.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        if (usersRaw) {
+          const users: any[] = JSON.parse(usersRaw);
+          setUserCount(users.filter((u) => u.role === "client").length);
+          setProviderCount(users.filter((u) => u.role === "provider").length);
+        }
+        setLoading(false);
+      });
+    }, [])
+  );
+
+  const todayOrders = orders.filter((o) => {
+    const d = new Date(o.createdAt);
+    const now = new Date();
+    return d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+  });
+
+  const completedOrders = orders.filter((o) => o.status === "completed");
+  const pendingOrders = orders.filter((o) => o.status === "pending");
+  const recentOrders = orders.slice(0, 5);
+
+  const stats = [
+    { label: "Commandes aujourd'hui", value: String(todayOrders.length), icon: "receipt-outline", color: Colors.primary },
+    { label: "Total terminées", value: String(completedOrders.length), icon: "checkmark-circle-outline", color: Colors.success },
+    { label: "Prestataires inscrits", value: String(providerCount), icon: "construct-outline", color: Colors.info },
+    { label: "Clients inscrits", value: String(userCount), icon: "people-outline", color: Colors.accent },
+  ];
 
   return (
     <ScrollView
@@ -59,10 +107,6 @@ export default function DashboardScreen() {
             <Text style={styles.headerName}>Administrateur</Text>
           </View>
           <View style={styles.headerActions}>
-            <Pressable style={styles.headerBtn}>
-              <Ionicons name="notifications-outline" size={22} color="#fff" />
-              <View style={styles.badgeDot} />
-            </Pressable>
             <Pressable style={styles.headerBtn} onPress={async () => { await logout(); router.replace("/login"); }}>
               <Ionicons name="log-out-outline" size={22} color={Colors.primary} />
             </Pressable>
@@ -75,24 +119,33 @@ export default function DashboardScreen() {
 
       <View style={styles.content}>
         <Text style={styles.sectionTitle}>Aperçu général</Text>
-        <View style={styles.statsGrid}>
-          {STATS.map((s) => (
-            <View key={s.label} style={styles.statCard}>
-              <View style={[styles.statIcon, { backgroundColor: s.color + "20" }]}>
-                <Ionicons name={s.icon as any} size={22} color={s.color} />
+        {loading ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="large" color={Colors.primary} />
+          </View>
+        ) : (
+          <View style={styles.statsGrid}>
+            {stats.map((s) => (
+              <View key={s.label} style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: s.color + "20" }]}>
+                  <Ionicons name={s.icon as any} size={22} color={s.color} />
+                </View>
+                <Text style={styles.statValue}>{s.value}</Text>
+                <Text style={styles.statLabel}>{s.label}</Text>
               </View>
-              <Text style={styles.statValue}>
-                {s.value}
-                {s.suffix ? <Text style={styles.statSuffix}>{s.suffix}</Text> : null}
-              </Text>
-              <Text style={styles.statLabel}>{s.label}</Text>
-              <View style={styles.statChange}>
-                <Ionicons name="trending-up" size={12} color={Colors.success} />
-                <Text style={[styles.statChangeText, { color: Colors.success }]}>{s.change}</Text>
-              </View>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
+
+        {!loading && pendingOrders.length > 0 && (
+          <View style={styles.alertCard}>
+            <Ionicons name="time" size={20} color={Colors.accent} />
+            <Text style={styles.alertText}>{pendingOrders.length} commande(s) en attente d'un prestataire</Text>
+            <Pressable onPress={() => router.push("/(admin)/orders" as any)}>
+              <Ionicons name="chevron-forward" size={18} color={Colors.accent} />
+            </Pressable>
+          </View>
+        )}
 
         <Text style={styles.sectionTitle}>Actions rapides</Text>
         <View style={styles.quickGrid}>
@@ -112,28 +165,40 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Commandes récentes</Text>
-          <Pressable onPress={() => {}}>
+          <Pressable onPress={() => router.push("/(admin)/orders" as any)}>
             <Text style={styles.seeAll}>Voir tout</Text>
           </Pressable>
         </View>
 
-        <View style={styles.ordersList}>
-          {RECENT_ORDERS.map((order, i) => (
-            <View key={order.id} style={[styles.orderCard, i === RECENT_ORDERS.length - 1 && { marginBottom: 0 }]}>
-              <View style={styles.orderLeft}>
-                <Text style={styles.orderId}>{order.id}</Text>
-                <Text style={styles.orderClient}>{order.client}</Text>
-                <Text style={styles.orderService}>{order.service}</Text>
-              </View>
-              <View style={styles.orderRight}>
-                <Text style={styles.orderAmount}>{order.amount}</Text>
-                <View style={[styles.statusBadge, { backgroundColor: order.statusColor + "18" }]}>
-                  <Text style={[styles.statusText, { color: order.statusColor }]}>{order.status}</Text>
+        {loading ? null : recentOrders.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="receipt-outline" size={32} color="#D1D5DB" />
+            <Text style={styles.emptyText}>Aucune commande pour l'instant</Text>
+          </View>
+        ) : (
+          <View style={styles.ordersList}>
+            {recentOrders.map((order, i) => {
+              const statusColor = STATUS_COLORS[order.status] ?? "#9CA3AF";
+              const statusLabel = STATUS_LABELS[order.status] ?? order.status;
+              const shortId = order.id.slice(-8).toUpperCase();
+              return (
+                <View key={order.id} style={[styles.orderCard, i === recentOrders.length - 1 && { marginBottom: 0 }]}>
+                  <View style={styles.orderLeft}>
+                    <Text style={styles.orderId}>#{shortId}</Text>
+                    <Text style={styles.orderClient}>{order.clientName}</Text>
+                    <Text style={styles.orderService}>{order.categoryLabel} · {order.zone}</Text>
+                  </View>
+                  <View style={styles.orderRight}>
+                    <Text style={styles.orderDate}>{formatRelativeTime(order.createdAt)}</Text>
+                    <View style={[styles.statusBadge, { backgroundColor: statusColor + "18" }]}>
+                      <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
+                    </View>
+                  </View>
                 </View>
-              </View>
-            </View>
-          ))}
-        </View>
+              );
+            })}
+          </View>
+        )}
       </View>
     </ScrollView>
   );
@@ -151,16 +216,14 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.1)",
     alignItems: "center", justifyContent: "center",
   },
-  badgeDot: {
-    position: "absolute", top: 8, right: 8,
-    width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.error,
-    borderWidth: 1.5, borderColor: Colors.navy,
-  },
   headerDate: { color: "rgba(255,255,255,0.45)", fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 8 },
   content: { padding: 20, gap: 4 },
   sectionTitle: { fontSize: 17, fontFamily: "Inter_700Bold", color: Colors.light.text, marginBottom: 12, marginTop: 12 },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 },
   seeAll: { fontSize: 14, color: Colors.primary, fontFamily: "Inter_600SemiBold" },
+  loadingWrap: { alignItems: "center", justifyContent: "center", paddingVertical: 40 },
+  alertCard: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: Colors.accent + "15", borderRadius: 12, padding: 14, borderWidth: 1, borderColor: Colors.accent + "30", marginBottom: 4 },
+  alertText: { flex: 1, fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.accent },
   statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   statCard: {
     flex: 1, minWidth: "45%", backgroundColor: "#fff",
@@ -170,10 +233,7 @@ const styles = StyleSheet.create({
   },
   statIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginBottom: 4 },
   statValue: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
-  statSuffix: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
   statLabel: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
-  statChange: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  statChangeText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
   quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   quickCard: {
     width: "30.5%", backgroundColor: "#fff",
@@ -183,6 +243,8 @@ const styles = StyleSheet.create({
   },
   quickIcon: { width: 48, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   quickLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.light.text, textAlign: "center" },
+  emptyCard: { alignItems: "center", gap: 10, paddingVertical: 24, backgroundColor: "#fff", borderRadius: 14 },
+  emptyText: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
   ordersList: { gap: 10, marginBottom: 4 },
   orderCard: {
     backgroundColor: "#fff", borderRadius: 14, padding: 16,
@@ -195,7 +257,7 @@ const styles = StyleSheet.create({
   orderClient: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   orderService: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
   orderRight: { alignItems: "flex-end", gap: 6 },
-  orderAmount: { fontSize: 14, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  orderDate: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textTertiary },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
   statusText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
 });

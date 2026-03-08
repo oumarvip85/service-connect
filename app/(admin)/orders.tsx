@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -8,94 +8,93 @@ import {
   TextInput,
   Modal,
   Platform,
-  Alert,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import { useFocusEffect } from "expo-router";
 import Colors from "@/constants/colors";
+import {
+  ServiceOrder,
+  getAllOrders,
+  updateOrder,
+  formatPaymentMode,
+  formatRelativeTime,
+} from "@/lib/orders";
 
-type OrderStatus = "en_attente" | "accepte" | "en_cours" | "termine" | "annule";
+type FilterKey = "Toutes" | "En attente" | "Acceptées" | "En cours" | "Terminées" | "Annulées";
 
-interface Order {
-  id: string;
-  client: string;
-  provider: string;
-  service: string;
-  amount: string;
-  status: OrderStatus;
-  date: string;
-  location: string;
-  commission: string;
-}
-
-const ORDERS: Order[] = [
-  { id: "CMD-2847", client: "Konan Yao Pierre", provider: "Ibrahim Sanogo", service: "Plomberie", amount: "25 000 FCFA", commission: "2 500 FCFA", status: "en_cours", date: "07 Mar 2025 · 10:30", location: "Cocody, Abidjan" },
-  { id: "CMD-2846", client: "Aminata Diallo", provider: "Marie-Thérèse Brou", service: "Ménage", amount: "8 000 FCFA", commission: "800 FCFA", status: "termine", date: "07 Mar 2025 · 09:15", location: "Plateau, Abidjan" },
-  { id: "CMD-2845", client: "Jean Kouassi", provider: "—", service: "Électricité", amount: "22 000 FCFA", commission: "2 200 FCFA", status: "en_attente", date: "07 Mar 2025 · 08:45", location: "Yopougon, Abidjan" },
-  { id: "CMD-2844", client: "Fatou Traoré", provider: "Moussa Bakayoko", service: "Livraison", amount: "3 500 FCFA", commission: "350 FCFA", status: "annule", date: "06 Mar 2025 · 17:20", location: "Abobo, Abidjan" },
-  { id: "CMD-2843", client: "Seydou Koné", provider: "Jean-Baptiste Kouassi", service: "Taxi", amount: "4 200 FCFA", commission: "420 FCFA", status: "termine", date: "06 Mar 2025 · 15:00", location: "Marcory, Abidjan" },
-  { id: "CMD-2842", client: "Nathalie Adjoua", provider: "—", service: "Réparation TV", amount: "18 000 FCFA", commission: "1 800 FCFA", status: "accepte", date: "06 Mar 2025 · 13:30", location: "Treichville, Abidjan" },
-  { id: "CMD-2841", client: "Issa Coulibaly", provider: "Ibrahim Sanogo", service: "Plomberie", amount: "12 000 FCFA", commission: "1 200 FCFA", status: "en_cours", date: "06 Mar 2025 · 11:00", location: "Adjamé, Abidjan" },
-  { id: "CMD-2840", client: "Grace Ahouré", provider: "Moussa Bakayoko", service: "Livraison", amount: "2 800 FCFA", commission: "280 FCFA", status: "termine", date: "05 Mar 2025 · 16:45", location: "Port-Bouët, Abidjan" },
-];
-
-const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: string }> = {
-  en_attente: { label: "En attente", color: Colors.accent, icon: "time-outline" },
-  accepte: { label: "Accepté", color: Colors.info, icon: "checkmark-outline" },
-  en_cours: { label: "En cours", color: Colors.primary, icon: "flash-outline" },
-  termine: { label: "Terminé", color: Colors.success, icon: "checkmark-circle-outline" },
-  annule: { label: "Annulé", color: Colors.error, icon: "close-circle-outline" },
+const STATUS_CONFIG: Record<string, { label: string; color: string; icon: string }> = {
+  pending: { label: "En attente", color: Colors.accent, icon: "time-outline" },
+  accepted: { label: "Acceptée", color: Colors.info, icon: "checkmark-outline" },
+  en_route: { label: "En route", color: Colors.warning, icon: "navigate-outline" },
+  in_progress: { label: "En cours", color: Colors.primary, icon: "flash-outline" },
+  completed: { label: "Terminée", color: Colors.success, icon: "checkmark-circle-outline" },
+  cancelled: { label: "Annulée", color: Colors.error, icon: "close-circle-outline" },
 };
 
-const FILTERS = ["Toutes", "En attente", "En cours", "Terminées", "Annulées"];
+const FILTERS: FilterKey[] = ["Toutes", "En attente", "Acceptées", "En cours", "Terminées", "Annulées"];
+
+const FILTER_STATUS: Record<FilterKey, string[]> = {
+  "Toutes": [],
+  "En attente": ["pending"],
+  "Acceptées": ["accepted", "en_route"],
+  "En cours": ["in_progress"],
+  "Terminées": ["completed"],
+  "Annulées": ["cancelled"],
+};
 
 export default function OrdersScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const [orders, setOrders] = useState<Order[]>(ORDERS);
+  const [orders, setOrders] = useState<ServiceOrder[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("Toutes");
-  const [selected, setSelected] = useState<Order | null>(null);
+  const [filter, setFilter] = useState<FilterKey>("Toutes");
+  const [selected, setSelected] = useState<ServiceOrder | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setLoading(true);
+      getAllOrders().then((all) => {
+        setOrders(all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        setLoading(false);
+      });
+    }, [])
+  );
 
   const filtered = orders.filter((o) => {
     const matchSearch =
-      o.client.toLowerCase().includes(search.toLowerCase()) ||
+      o.clientName.toLowerCase().includes(search.toLowerCase()) ||
       o.id.toLowerCase().includes(search.toLowerCase()) ||
-      o.service.toLowerCase().includes(search.toLowerCase());
-    const matchFilter =
-      filter === "Toutes" ||
-      (filter === "En attente" && o.status === "en_attente") ||
-      (filter === "En cours" && o.status === "en_cours") ||
-      (filter === "Terminées" && o.status === "termine") ||
-      (filter === "Annulées" && o.status === "annule");
+      o.categoryLabel.toLowerCase().includes(search.toLowerCase()) ||
+      (o.zone ?? "").toLowerCase().includes(search.toLowerCase());
+    const statusFilter = FILTER_STATUS[filter];
+    const matchFilter = statusFilter.length === 0 || statusFilter.includes(o.status);
     return matchSearch && matchFilter;
   });
 
-  const changeStatus = (orderId: string, newStatus: OrderStatus) => {
+  const changeStatus = async (orderId: string, newStatus: ServiceOrder["status"]) => {
+    await updateOrder(orderId, { status: newStatus });
     setOrders((prev) => prev.map((o) => o.id === orderId ? { ...o, status: newStatus } : o));
+    if (selected?.id === orderId) setSelected((prev) => prev ? { ...prev, status: newStatus } : prev);
     setModalVisible(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  const cancelOrder = (orderId: string) => {
-    Alert.alert("Annuler la commande", "Êtes-vous sûr ?", [
-      { text: "Non", style: "cancel" },
-      { text: "Oui, annuler", style: "destructive", onPress: () => changeStatus(orderId, "annule") },
-    ]);
-  };
-
-  const renderOrder = ({ item }: { item: Order }) => {
-    const sc = STATUS_CONFIG[item.status];
+  const renderOrder = ({ item }: { item: ServiceOrder }) => {
+    const sc = STATUS_CONFIG[item.status] ?? STATUS_CONFIG.pending;
+    const shortId = item.id.slice(-8).toUpperCase();
     return (
       <Pressable
         style={({ pressed }) => [styles.card, { opacity: pressed ? 0.95 : 1 }]}
         onPress={() => { setSelected(item); setModalVisible(true); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
       >
         <View style={styles.cardTop}>
-          <Text style={styles.cardId}>{item.id}</Text>
+          <Text style={styles.cardId}>#{shortId}</Text>
           <View style={[styles.statusBadge, { backgroundColor: sc.color + "18" }]}>
             <Ionicons name={sc.icon as any} size={12} color={sc.color} />
             <Text style={[styles.statusText, { color: sc.color }]}>{sc.label}</Text>
@@ -106,16 +105,18 @@ export default function OrdersScreen() {
             <Ionicons name="construct" size={18} color={Colors.primary} />
           </View>
           <View style={styles.cardInfo}>
-            <Text style={styles.cardService}>{item.service}</Text>
-            <Text style={styles.cardClient}>{item.client}</Text>
+            <Text style={styles.cardService}>{item.categoryLabel}</Text>
+            <Text style={styles.cardClient}>{item.clientName}</Text>
           </View>
-          <Text style={styles.cardAmount}>{item.amount}</Text>
+          <View style={styles.cardRight}>
+            <Text style={styles.cardPayment}>{formatPaymentMode(item.paymentMode)}</Text>
+          </View>
         </View>
         <View style={styles.cardBottom}>
           <Ionicons name="location-outline" size={12} color={Colors.light.textTertiary} />
-          <Text style={styles.cardLocation}>{item.location}</Text>
+          <Text style={styles.cardLocation}>{item.zone}, Abidjan</Text>
           <Text style={styles.cardDot}>·</Text>
-          <Text style={styles.cardDate}>{item.date}</Text>
+          <Text style={styles.cardDate}>{formatRelativeTime(item.createdAt)}</Text>
         </View>
       </Pressable>
     );
@@ -125,12 +126,12 @@ export default function OrdersScreen() {
     <View style={styles.container}>
       <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 16 }]}>
         <Text style={styles.headerTitle}>Commandes</Text>
-        <Text style={styles.headerSub}>{orders.length} commandes au total</Text>
+        <Text style={styles.headerSub}>{loading ? "Chargement..." : `${orders.length} commandes au total`}</Text>
         <View style={styles.searchBar}>
           <Ionicons name="search-outline" size={18} color={Colors.light.textTertiary} />
           <TextInput
             style={styles.searchInput}
-            placeholder="ID, client, service..."
+            placeholder="ID, client, service, zone..."
             placeholderTextColor={Colors.light.textTertiary}
             value={search}
             onChangeText={setSearch}
@@ -154,29 +155,36 @@ export default function OrdersScreen() {
         />
       </View>
 
-      <FlatList
-        data={filtered} keyExtractor={(i) => i.id} renderItem={renderOrder}
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 100 }}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons name="receipt-outline" size={48} color={Colors.light.textTertiary} />
-            <Text style={styles.emptyText}>Aucune commande trouvée</Text>
-          </View>
-        }
-      />
+      {loading ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={filtered} keyExtractor={(i) => i.id} renderItem={renderOrder}
+          contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 100 }}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="receipt-outline" size={48} color={Colors.light.textTertiary} />
+              <Text style={styles.emptyText}>Aucune commande trouvée</Text>
+            </View>
+          }
+        />
+      )}
 
       <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
         <Pressable style={styles.overlay} onPress={() => setModalVisible(false)}>
           <Pressable style={styles.sheet} onPress={() => {}}>
             {selected && (() => {
-              const sc = STATUS_CONFIG[selected.status];
+              const sc = STATUS_CONFIG[selected.status] ?? STATUS_CONFIG.pending;
+              const shortId = selected.id.slice(-8).toUpperCase();
               return (
                 <>
                   <View style={styles.sheetHandle} />
                   <View style={styles.sheetHeaderRow}>
                     <View>
-                      <Text style={styles.sheetId}>{selected.id}</Text>
-                      <Text style={styles.sheetService}>{selected.service}</Text>
+                      <Text style={styles.sheetId}>#{shortId}</Text>
+                      <Text style={styles.sheetService}>{selected.categoryLabel}</Text>
                     </View>
                     <View style={[styles.statusBadge, { backgroundColor: sc.color + "18" }]}>
                       <Text style={[styles.statusText, { color: sc.color }]}>{sc.label}</Text>
@@ -185,51 +193,53 @@ export default function OrdersScreen() {
                   <View style={styles.detailGrid}>
                     <View style={styles.detailRow}>
                       <Text style={styles.detailLabel}>Client</Text>
-                      <Text style={styles.detailValue}>{selected.client}</Text>
+                      <Text style={styles.detailValue}>{selected.clientName}</Text>
+                    </View>
+                    {selected.providerName && (
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>Prestataire</Text>
+                        <Text style={styles.detailValue}>{selected.providerName}</Text>
+                      </View>
+                    )}
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Zone</Text>
+                      <Text style={styles.detailValue}>{selected.zone}, Abidjan</Text>
                     </View>
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Prestataire</Text>
-                      <Text style={styles.detailValue}>{selected.provider}</Text>
+                      <Text style={styles.detailLabel}>Adresse</Text>
+                      <Text style={styles.detailValue}>{selected.address}</Text>
                     </View>
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Localisation</Text>
-                      <Text style={styles.detailValue}>{selected.location}</Text>
+                      <Text style={styles.detailLabel}>Paiement</Text>
+                      <Text style={styles.detailValue}>{formatPaymentMode(selected.paymentMode)}</Text>
                     </View>
                     <View style={styles.detailRow}>
                       <Text style={styles.detailLabel}>Date</Text>
-                      <Text style={styles.detailValue}>{selected.date}</Text>
+                      <Text style={styles.detailValue}>{formatRelativeTime(selected.createdAt)}</Text>
                     </View>
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Montant</Text>
-                      <Text style={[styles.detailValue, { color: Colors.primary, fontFamily: "Inter_700Bold" }]}>{selected.amount}</Text>
-                    </View>
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Commission (10%)</Text>
-                      <Text style={[styles.detailValue, { color: Colors.success }]}>{selected.commission}</Text>
-                    </View>
+                    {selected.description && (
+                      <View style={[styles.detailRow, { alignItems: "flex-start" }]}>
+                        <Text style={styles.detailLabel}>Description</Text>
+                        <Text style={[styles.detailValue, { flex: 2 }]} numberOfLines={3}>{selected.description}</Text>
+                      </View>
+                    )}
                   </View>
                   <View style={styles.sheetActions}>
-                    {selected.status === "en_attente" && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.info + "18" }]} onPress={() => changeStatus(selected.id, "accepte")}>
-                        <Ionicons name="checkmark-outline" size={18} color={Colors.info} />
-                        <Text style={[styles.actionText, { color: Colors.info }]}>Accepter</Text>
-                      </Pressable>
-                    )}
-                    {(selected.status === "accepte" || selected.status === "en_attente") && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.primary + "18" }]} onPress={() => changeStatus(selected.id, "en_cours")}>
-                        <Ionicons name="flash-outline" size={18} color={Colors.primary} />
-                        <Text style={[styles.actionText, { color: Colors.primary }]}>Démarrer</Text>
-                      </Pressable>
-                    )}
-                    {selected.status === "en_cours" && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.success + "18" }]} onPress={() => changeStatus(selected.id, "termine")}>
-                        <Ionicons name="checkmark-circle-outline" size={18} color={Colors.success} />
-                        <Text style={[styles.actionText, { color: Colors.success }]}>Marquer terminé</Text>
-                      </Pressable>
-                    )}
-                    {selected.status !== "annule" && selected.status !== "termine" && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.error + "18" }]} onPress={() => cancelOrder(selected.id)}>
+                    {selected.status === "pending" && (
+                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.error + "18" }]} onPress={() => changeStatus(selected.id, "cancelled")}>
                         <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
+                        <Text style={[styles.actionText, { color: Colors.error }]}>Annuler la commande</Text>
+                      </Pressable>
+                    )}
+                    {selected.status === "in_progress" && (
+                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.success + "18" }]} onPress={() => changeStatus(selected.id, "completed")}>
+                        <Ionicons name="checkmark-circle-outline" size={18} color={Colors.success} />
+                        <Text style={[styles.actionText, { color: Colors.success }]}>Marquer terminée</Text>
+                      </Pressable>
+                    )}
+                    {(selected.status !== "cancelled" && selected.status !== "completed") && (
+                      <Pressable style={[styles.actionBtn, { backgroundColor: Colors.error + "18" }]} onPress={() => changeStatus(selected.id, "cancelled")}>
+                        <Ionicons name="ban-outline" size={18} color={Colors.error} />
                         <Text style={[styles.actionText, { color: Colors.error }]}>Annuler</Text>
                       </Pressable>
                     )}
@@ -256,6 +266,7 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: Colors.primary },
   chipText: { fontSize: 13, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
   chipTextActive: { color: "#fff" },
+  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
   card: { backgroundColor: "#fff", borderRadius: 14, padding: 14, gap: 10, shadowColor: Colors.light.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 1, shadowRadius: 4, elevation: 2 },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   cardId: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
@@ -266,7 +277,8 @@ const styles = StyleSheet.create({
   cardInfo: { flex: 1 },
   cardService: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   cardClient: { fontSize: 13, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
-  cardAmount: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  cardRight: { alignItems: "flex-end" },
+  cardPayment: { fontSize: 12, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary, backgroundColor: Colors.light.border, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   cardBottom: { flexDirection: "row", alignItems: "center", gap: 4 },
   cardLocation: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
   cardDot: { color: Colors.light.textTertiary },

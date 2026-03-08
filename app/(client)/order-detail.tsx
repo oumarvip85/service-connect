@@ -1,25 +1,15 @@
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform, Linking,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform, ActivityIndicator, Linking,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
+import { useState, useEffect } from "react";
 import Colors from "@/constants/colors";
 import NativeMap from "@/components/NativeMap";
-
-const ZONE_COORDS: Record<string, { latitude: number; longitude: number }> = {
-  Cocody: { latitude: 5.3500, longitude: -3.9833 },
-  Plateau: { latitude: 5.3167, longitude: -4.0333 },
-  Yopougon: { latitude: 5.3667, longitude: -4.1000 },
-  Adjamé: { latitude: 5.3667, longitude: -4.0333 },
-  Abobo: { latitude: 5.4333, longitude: -4.0167 },
-  Marcory: { latitude: 5.2833, longitude: -4.0167 },
-  Treichville: { latitude: 5.2833, longitude: -4.0000 },
-  Koumassi: { latitude: 5.2833, longitude: -3.9667 },
-  "Port-Bouet": { latitude: 5.2500, longitude: -3.9167 },
-  Bingerville: { latitude: 5.3667, longitude: -3.8833 },
-};
+import { ServiceOrder, getAllOrders, formatPaymentMode } from "@/lib/orders";
+import { ZONE_COORDS } from "@/constants/zones";
 
 const STATUS_STEPS = [
   { key: "pending", label: "Demande envoyée", sub: "En attente d'un prestataire" },
@@ -29,31 +19,64 @@ const STATUS_STEPS = [
   { key: "completed", label: "Terminé", sub: "Service effectué avec succès" },
 ];
 
-const MOCK_DETAIL = {
-  id: "o1",
-  categoryLabel: "Plomberie",
-  description: "Fuite d'eau sous l'évier de la cuisine",
-  address: "Riviera 3, Rue des Bougainvilliers",
-  zone: "Cocody",
-  scheduledTime: "08/03/2026 à 14:00",
-  estimatedPrice: "15 000 FCFA",
-  status: "in_progress" as const,
-  createdAt: "08/03/2026 09:30",
-  providerName: "Koné Abdoulaye",
-  providerPhone: "+225 07 12 34 56",
-  providerService: "Plombier certifié",
-  providerRating: 4.9,
-  providerReviews: 87,
-};
-
 export default function OrderDetail() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const order = MOCK_DETAIL;
+  const [order, setOrder] = useState<ServiceOrder | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getAllOrders().then((orders) => {
+      const found = orders.find((o) => o.id === orderId) ?? null;
+      setOrder(found);
+      setLoading(false);
+    });
+  }, [orderId]);
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 12 }]}>
+          <View style={styles.headerRow}>
+            <TouchableOpacity onPress={() => router.back()}>
+              <Ionicons name="arrow-back" size={24} color="#FFF" />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Commande</Text>
+            <View style={{ width: 24 }} />
+          </View>
+        </LinearGradient>
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      </View>
+    );
+  }
+
+  if (!order) {
+    return (
+      <View style={styles.container}>
+        <LinearGradient colors={[Colors.navy, Colors.navyLight]} style={[styles.header, { paddingTop: topPad + 12 }]}>
+          <View style={styles.headerRow}>
+            <TouchableOpacity onPress={() => router.back()}>
+              <Ionicons name="arrow-back" size={24} color="#FFF" />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Commande</Text>
+            <View style={{ width: 24 }} />
+          </View>
+        </LinearGradient>
+        <View style={styles.loadingWrap}>
+          <Ionicons name="alert-circle-outline" size={48} color="#D1D5DB" />
+          <Text style={{ color: "#9CA3AF", marginTop: 12, fontSize: 15 }}>Commande introuvable</Text>
+        </View>
+      </View>
+    );
+  }
+
   const currentStepIdx = STATUS_STEPS.findIndex((s) => s.key === order.status);
   const zoneCoord = ZONE_COORDS[order.zone] ?? ZONE_COORDS["Cocody"];
+  const shortId = order.id.slice(-6).toUpperCase();
 
   return (
     <View style={styles.container}>
@@ -62,7 +85,7 @@ export default function OrderDetail() {
           <TouchableOpacity onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={24} color="#FFF" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Commande #{order.id}</Text>
+          <Text style={styles.headerTitle}>Commande #{shortId}</Text>
           <View style={{ width: 24 }} />
         </View>
       </LinearGradient>
@@ -102,35 +125,37 @@ export default function OrderDetail() {
           })}
         </View>
 
-        <View style={styles.mapCard}>
-          <View style={styles.mapCardHeader}>
-            <Ionicons name="location" size={16} color={Colors.primary} />
-            <Text style={styles.mapCardTitle}>Localisation</Text>
-            <Text style={styles.mapCardZone}>{order.zone}</Text>
-          </View>
-          <NativeMap
-            latitude={zoneCoord.latitude}
-            longitude={zoneCoord.longitude}
-            title={order.address}
-            subtitle={order.zone}
-            providerLatitude={order.providerName ? zoneCoord.latitude + 0.005 : undefined}
-            providerLongitude={order.providerName ? zoneCoord.longitude + 0.004 : undefined}
-            providerTitle={order.providerName ?? undefined}
-            height={180}
-          />
-          <View style={styles.mapLegend}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: Colors.primary }]} />
-              <Text style={styles.legendText}>Votre adresse</Text>
+        {zoneCoord && (
+          <View style={styles.mapCard}>
+            <View style={styles.mapCardHeader}>
+              <Ionicons name="location" size={16} color={Colors.primary} />
+              <Text style={styles.mapCardTitle}>Localisation</Text>
+              <Text style={styles.mapCardZone}>{order.zone}</Text>
             </View>
-            {order.providerName && (
+            <NativeMap
+              latitude={zoneCoord.latitude}
+              longitude={zoneCoord.longitude}
+              title={order.address}
+              subtitle={order.zone}
+              providerLatitude={order.providerName ? zoneCoord.latitude + 0.005 : undefined}
+              providerLongitude={order.providerName ? zoneCoord.longitude + 0.004 : undefined}
+              providerTitle={order.providerName ?? undefined}
+              height={180}
+            />
+            <View style={styles.mapLegend}>
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: "#10B981" }]} />
-                <Text style={styles.legendText}>Prestataire</Text>
+                <View style={[styles.legendDot, { backgroundColor: Colors.primary }]} />
+                <Text style={styles.legendText}>Votre adresse</Text>
               </View>
-            )}
+              {order.providerName && (
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: "#10B981" }]} />
+                  <Text style={styles.legendText}>Prestataire</Text>
+                </View>
+              )}
+            </View>
           </View>
-        </View>
+        )}
 
         {order.providerName && (
           <View style={styles.card}>
@@ -141,19 +166,17 @@ export default function OrderDetail() {
               </View>
               <View style={styles.providerInfo}>
                 <Text style={styles.providerName}>{order.providerName}</Text>
-                <Text style={styles.providerService}>{order.providerService}</Text>
-                <View style={styles.ratingRow}>
-                  <Ionicons name="star" size={12} color="#F59E0B" />
-                  <Text style={styles.ratingText}>{order.providerRating} ({order.providerReviews} avis)</Text>
-                </View>
+                <Text style={styles.providerService}>{order.categoryLabel}</Text>
               </View>
               <View style={styles.contactBtns}>
-                <TouchableOpacity
-                  style={styles.contactBtn}
-                  onPress={() => Linking.openURL(`tel:${order.providerPhone}`)}
-                >
-                  <Ionicons name="call" size={20} color={Colors.primary} />
-                </TouchableOpacity>
+                {order.clientPhone && (
+                  <TouchableOpacity
+                    style={styles.contactBtn}
+                    onPress={() => Linking.openURL(`tel:${order.clientPhone!.replace(/\s/g, "")}`)}
+                  >
+                    <Ionicons name="call" size={20} color={Colors.primary} />
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={styles.contactBtn}
                   onPress={() => router.push("/(client)/messages")}
@@ -177,24 +200,26 @@ export default function OrderDetail() {
             <Text style={styles.detailKey}>Adresse</Text>
             <Text style={styles.detailVal} numberOfLines={2}>{order.address}, {order.zone}</Text>
           </View>
+          {(order.scheduledDate || order.scheduledTime) && (
+            <View style={styles.detailRow}>
+              <Ionicons name="calendar-outline" size={16} color="#9CA3AF" />
+              <Text style={styles.detailKey}>Horaire</Text>
+              <Text style={styles.detailVal}>{order.scheduledDate} {order.scheduledTime}</Text>
+            </View>
+          )}
           <View style={styles.detailRow}>
-            <Ionicons name="calendar-outline" size={16} color="#9CA3AF" />
-            <Text style={styles.detailKey}>Horaire</Text>
-            <Text style={styles.detailVal}>{order.scheduledTime}</Text>
+            <Ionicons name="card-outline" size={16} color="#9CA3AF" />
+            <Text style={styles.detailKey}>Paiement</Text>
+            <Text style={styles.detailVal}>{formatPaymentMode(order.paymentMode)}</Text>
           </View>
-          <View style={styles.detailRow}>
+          <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
             <Ionicons name="document-text-outline" size={16} color="#9CA3AF" />
             <Text style={styles.detailKey}>Description</Text>
-            <Text style={styles.detailVal} numberOfLines={3}>{order.description}</Text>
-          </View>
-          <View style={[styles.detailRow, styles.detailRowTotal]}>
-            <Ionicons name="wallet-outline" size={16} color={Colors.primary} />
-            <Text style={[styles.detailKey, { color: Colors.primary }]}>Prix estimé</Text>
-            <Text style={[styles.detailVal, styles.detailValTotal]}>{order.estimatedPrice}</Text>
+            <Text style={styles.detailVal} numberOfLines={4}>{order.description}</Text>
           </View>
         </View>
 
-        {order.status === "completed" && (
+        {order.status === "completed" && !order.rating && (
           <TouchableOpacity
             style={styles.reviewBtn}
             onPress={() => router.push({ pathname: "/(client)/review", params: { orderId: order.id } })}
@@ -203,6 +228,13 @@ export default function OrderDetail() {
             <Text style={styles.reviewBtnText}>Évaluer le prestataire</Text>
             <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
           </TouchableOpacity>
+        )}
+
+        {order.status === "completed" && !!order.rating && (
+          <View style={styles.ratedCard}>
+            <Ionicons name="star" size={20} color="#F59E0B" />
+            <Text style={styles.ratedText}>Vous avez noté {order.rating}/5 · Merci !</Text>
+          </View>
         )}
 
         <View style={{ height: 24 }} />
@@ -217,13 +249,13 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   headerTitle: { fontSize: 18, fontWeight: "700", color: "#FFF" },
   body: { flex: 1 },
+  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   card: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   cardTitle: { fontSize: 16, fontWeight: "700", color: "#1F2937", marginBottom: 16 },
   mapCard: { backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   mapCardHeader: { flexDirection: "row", alignItems: "center", gap: 6, padding: 14, paddingBottom: 10 },
   mapCardTitle: { fontSize: 15, fontWeight: "700", color: "#1F2937", flex: 1 },
   mapCardZone: { fontSize: 12, fontWeight: "600", color: Colors.primary, backgroundColor: Colors.primary + "15", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
-  map: { width: "100%", height: 180 },
   mapLegend: { flexDirection: "row", gap: 16, paddingHorizontal: 14, paddingVertical: 10 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   legendDot: { width: 10, height: 10, borderRadius: 5 },
@@ -249,15 +281,13 @@ const styles = StyleSheet.create({
   providerInfo: { flex: 1 },
   providerName: { fontSize: 15, fontWeight: "700", color: "#1F2937" },
   providerService: { fontSize: 12, color: "#6B7280", marginTop: 2 },
-  ratingRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
-  ratingText: { fontSize: 12, color: "#6B7280" },
   contactBtns: { flexDirection: "column", gap: 8 },
   contactBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.primary + "15", alignItems: "center", justifyContent: "center" },
   detailRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#F3F4F6" },
-  detailRowTotal: { borderBottomWidth: 0, marginTop: 4, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#F3F4F6" },
   detailKey: { fontSize: 13, color: "#6B7280", width: 80 },
   detailVal: { flex: 1, fontSize: 13, fontWeight: "600", color: "#1F2937", textAlign: "right" },
-  detailValTotal: { fontSize: 16, fontWeight: "700", color: Colors.primary },
   reviewBtn: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, borderWidth: 1.5, borderColor: Colors.primary },
   reviewBtnText: { flex: 1, fontSize: 15, fontWeight: "700", color: Colors.primary },
+  ratedCard: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#FFF", borderRadius: 16, margin: 16, marginBottom: 0, padding: 16, borderWidth: 1.5, borderColor: "#F59E0B" },
+  ratedText: { fontSize: 14, fontWeight: "600", color: "#F59E0B" },
 });

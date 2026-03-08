@@ -1,14 +1,21 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform,
+  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useAuth, ProviderStatus } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
+import {
+  ServiceOrder,
+  getPendingOrdersForProvider,
+  getMissionsForProvider,
+  updateOrder,
+  formatRelativeTime,
+} from "@/lib/orders";
 
 const STATUS_OPTIONS: { label: string; value: ProviderStatus; color: string; icon: string }[] = [
   { label: "Disponible", value: "available", color: Colors.success, icon: "checkmark-circle" },
@@ -16,29 +23,60 @@ const STATUS_OPTIONS: { label: string; value: ProviderStatus; color: string; ico
   { label: "Hors ligne", value: "offline", color: Colors.light.textTertiary, icon: "moon" },
 ];
 
-const STATS = [
-  { label: "Missions", value: "24", icon: "briefcase-outline", color: Colors.primary },
-  { label: "Note", value: "4.8★", icon: "star-outline", color: Colors.warning },
-  { label: "Ce mois", value: "185 000 FCFA", icon: "wallet-outline", color: Colors.success },
-  { label: "Annulations", value: "2", icon: "close-circle-outline", color: Colors.error },
-];
-
-const RECENT_REQUESTS = [
-  { id: "1", client: "Aïcha Kouamé", service: "Plomberie", zone: "Cocody", price: "15 000 FCFA", time: "Il y a 5 min", urgent: true },
-  { id: "2", client: "Jean-Paul N'Goran", service: "Plomberie", zone: "Plateau", price: "20 000 FCFA", time: "Il y a 12 min", urgent: false },
-];
-
 export default function ProviderDashboard() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const { user, providerProfile, setProviderStatus, logout } = useAuth();
   const [isOnline, setIsOnline] = useState(providerProfile?.status !== "offline");
+  const [pendingRequests, setPendingRequests] = useState<ServiceOrder[]>([]);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!user || !providerProfile) { setLoading(false); return; }
+      setLoading(true);
+      const categoryIds = (providerProfile.services ?? []).map((s: any) => s.categoryId).filter(Boolean);
+      if (providerProfile.serviceCategory && !categoryIds.includes(providerProfile.serviceCategory)) {
+        categoryIds.push(providerProfile.serviceCategory);
+      }
+      Promise.all([
+        getPendingOrdersForProvider(user.id, categoryIds),
+        getMissionsForProvider(user.id),
+      ]).then(([pending, missions]) => {
+        setPendingRequests(pending);
+        setCompletedCount(missions.filter((m) => m.status === "completed").length);
+        setLoading(false);
+      });
+    }, [user?.id, providerProfile])
+  );
 
   const toggleOnline = async () => {
     const next = !isOnline;
     setIsOnline(next);
     await setProviderStatus(next ? "available" : "offline");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  const handleAccept = async (order: ServiceOrder) => {
+    if (!user) return;
+    await updateOrder(order.id, {
+      status: "accepted",
+      providerId: user.id,
+      providerName: `${user.firstName} ${user.lastName}`,
+    });
+    await setProviderStatus("on_mission");
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setPendingRequests((prev) => prev.filter((r) => r.id !== order.id));
+    router.push("/(provider)/missions");
+  };
+
+  const handleRefuse = async (order: ServiceOrder) => {
+    if (!user) return;
+    const newRefused = [...(order.refusedBy ?? []), user.id];
+    await updateOrder(order.id, { refusedBy: newRefused });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setPendingRequests((prev) => prev.filter((r) => r.id !== order.id));
   };
 
   const currentStatus = STATUS_OPTIONS.find((s) => s.value === (providerProfile?.status || "offline"));
@@ -81,82 +119,99 @@ export default function ProviderDashboard() {
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
         <View style={styles.statsGrid}>
-          {STATS.map((s) => (
-            <View key={s.label} style={styles.statCard}>
-              <View style={[styles.statIcon, { backgroundColor: s.color + "15" }]}>
-                <Ionicons name={s.icon as any} size={20} color={s.color} />
-              </View>
-              <Text style={styles.statValue}>{s.value}</Text>
-              <Text style={styles.statLabel}>{s.label}</Text>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: Colors.primary + "15" }]}>
+              <Ionicons name="briefcase-outline" size={20} color={Colors.primary} />
             </View>
-          ))}
+            <Text style={styles.statValue}>{loading ? "—" : completedCount}</Text>
+            <Text style={styles.statLabel}>Missions</Text>
+          </View>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: Colors.warning + "15" }]}>
+              <Ionicons name="star-outline" size={20} color={Colors.warning} />
+            </View>
+            <Text style={styles.statValue}>{providerProfile?.rating ? `${providerProfile.rating}★` : "—"}</Text>
+            <Text style={styles.statLabel}>Note</Text>
+          </View>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: Colors.info + "15" }]}>
+              <Ionicons name="people-outline" size={20} color={Colors.info} />
+            </View>
+            <Text style={styles.statValue}>{loading ? "—" : pendingRequests.length}</Text>
+            <Text style={styles.statLabel}>En attente</Text>
+          </View>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: Colors.success + "15" }]}>
+              <Ionicons name="checkmark-circle-outline" size={20} color={Colors.success} />
+            </View>
+            <Text style={styles.statValue}>{providerProfile?.completionRate ? `${providerProfile.completionRate}%` : "100%"}</Text>
+            <Text style={styles.statLabel}>Taux</Text>
+          </View>
         </View>
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Demandes en attente</Text>
-            <View style={styles.badge}><Text style={styles.badgeText}>{RECENT_REQUESTS.length}</Text></View>
+            {!loading && pendingRequests.length > 0 && (
+              <View style={styles.badge}><Text style={styles.badgeText}>{pendingRequests.length}</Text></View>
+            )}
           </View>
-          {RECENT_REQUESTS.map((req) => (
-            <View key={req.id} style={styles.requestCard}>
-              {req.urgent && (
-                <View style={styles.urgentBadge}>
-                  <Ionicons name="flash" size={11} color="#fff" />
-                  <Text style={styles.urgentText}>Urgent</Text>
-                </View>
-              )}
-              <View style={styles.requestHeader}>
-                <View style={styles.clientAvatar}>
-                  <Text style={styles.clientAvatarText}>{req.client[0]}</Text>
-                </View>
-                <View style={styles.requestInfo}>
-                  <Text style={styles.clientName}>{req.client}</Text>
-                  <Text style={styles.requestService}>{req.service} · {req.zone}</Text>
-                  <Text style={styles.requestTime}>{req.time}</Text>
-                </View>
-                <Text style={styles.requestPrice}>{req.price}</Text>
-              </View>
-              <View style={styles.requestActions}>
-                <Pressable style={styles.refuseBtn}>
-                  <Ionicons name="close" size={16} color={Colors.error} />
-                  <Text style={styles.refuseBtnText}>Refuser</Text>
-                </Pressable>
-                <Pressable style={styles.acceptBtn}>
-                  <LinearGradient colors={[Colors.primary, Colors.primaryDark]} style={styles.acceptBtnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
-                    <Ionicons name="checkmark" size={16} color="#fff" />
-                    <Text style={styles.acceptBtnText}>Accepter</Text>
-                  </LinearGradient>
-                </Pressable>
-              </View>
-            </View>
-          ))}
-        </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Mission en cours</Text>
-          <View style={styles.activeMissionCard}>
-            <LinearGradient colors={[Colors.primary + "15", Colors.primary + "05"]} style={styles.activeMissionGrad}>
-              <View style={styles.activeMissionHeader}>
-                <View style={[styles.missionStatusDot, { backgroundColor: Colors.warning }]} />
-                <Text style={styles.activeMissionStatus}>En route</Text>
-              </View>
-              <Text style={styles.activeMissionTitle}>Réparation plomberie</Text>
-              <Text style={styles.activeMissionClient}>Client : Mamadou Coulibaly</Text>
-              <Text style={styles.activeMissionAddress}>Yopougon, Quartier Selmer, Bloc C</Text>
-              <View style={styles.missionStatusRow}>
-                {["Accepté", "En route", "Arrivé", "En cours", "Terminé"].map((s, i) => (
-                  <View key={s} style={styles.missionStep}>
-                    <View style={[styles.missionStepDot, i <= 1 && { backgroundColor: Colors.primary }]} />
-                    <Text style={[styles.missionStepText, i <= 1 && { color: Colors.primary }]}>{s}</Text>
+          {loading ? (
+            <View style={styles.loadingCard}>
+              <ActivityIndicator size="small" color={Colors.primary} />
+              <Text style={styles.loadingText}>Chargement...</Text>
+            </View>
+          ) : pendingRequests.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="hourglass-outline" size={32} color="#D1D5DB" />
+              <Text style={styles.emptyText}>Aucune nouvelle demande</Text>
+              <Text style={styles.emptySubText}>Les nouvelles demandes dans votre zone apparaîtront ici</Text>
+            </View>
+          ) : (
+            pendingRequests.slice(0, 5).map((req) => (
+              <View key={req.id} style={styles.requestCard}>
+                {req.urgent && (
+                  <View style={styles.urgentBadge}>
+                    <Ionicons name="flash" size={11} color="#fff" />
+                    <Text style={styles.urgentText}>Urgent</Text>
                   </View>
-                ))}
+                )}
+                <View style={styles.requestHeader}>
+                  <View style={styles.clientAvatar}>
+                    <Text style={styles.clientAvatarText}>{req.clientName?.[0] ?? "?"}</Text>
+                  </View>
+                  <View style={styles.requestInfo}>
+                    <Text style={styles.clientName}>{req.clientName}</Text>
+                    <Text style={styles.requestService}>{req.categoryLabel} · {req.zone}</Text>
+                    <Text style={styles.requestTime}>{formatRelativeTime(req.createdAt)}</Text>
+                  </View>
+                </View>
+                {req.description ? (
+                  <Text style={styles.requestDesc} numberOfLines={2}>{req.description}</Text>
+                ) : null}
+                <View style={styles.requestActions}>
+                  <Pressable style={styles.refuseBtn} onPress={() => handleRefuse(req)}>
+                    <Ionicons name="close" size={16} color={Colors.error} />
+                    <Text style={styles.refuseBtnText}>Refuser</Text>
+                  </Pressable>
+                  <Pressable style={styles.acceptBtn} onPress={() => handleAccept(req)}>
+                    <LinearGradient colors={[Colors.primary, Colors.primaryDark]} style={styles.acceptBtnGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+                      <Ionicons name="checkmark" size={16} color="#fff" />
+                      <Text style={styles.acceptBtnText}>Accepter</Text>
+                    </LinearGradient>
+                  </Pressable>
+                </View>
               </View>
-              <Pressable style={styles.mapsBtn}>
-                <Ionicons name="navigate" size={16} color={Colors.primary} />
-                <Text style={styles.mapsBtnText}>Ouvrir dans Google Maps</Text>
-              </Pressable>
-            </LinearGradient>
-          </View>
+            ))
+          )}
+
+          {!loading && pendingRequests.length > 5 && (
+            <Pressable style={styles.viewAllBtn} onPress={() => router.push("/(provider)/requests")}>
+              <Text style={styles.viewAllText}>Voir toutes les demandes ({pendingRequests.length})</Text>
+              <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+            </Pressable>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -189,6 +244,11 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 17, fontFamily: "Inter_700Bold", color: Colors.light.text },
   badge: { backgroundColor: Colors.primary, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
   badgeText: { fontSize: 12, fontFamily: "Inter_700Bold", color: "#fff" },
+  loadingCard: { backgroundColor: "#fff", borderRadius: 14, padding: 24, alignItems: "center", gap: 10, flexDirection: "row", justifyContent: "center" },
+  loadingText: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
+  emptyCard: { backgroundColor: "#fff", borderRadius: 14, padding: 24, alignItems: "center", gap: 8 },
+  emptyText: { fontSize: 15, fontWeight: "600", color: "#6B7280" },
+  emptySubText: { fontSize: 13, color: "#D1D5DB", textAlign: "center" },
   requestCard: { backgroundColor: "#fff", borderRadius: 16, padding: 14, gap: 14, borderWidth: 1.5, borderColor: Colors.light.border },
   urgentBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: Colors.error, alignSelf: "flex-start", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   urgentText: { fontSize: 11, fontFamily: "Inter_700Bold", color: "#fff" },
@@ -199,25 +259,13 @@ const styles = StyleSheet.create({
   clientName: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   requestService: { fontSize: 13, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
   requestTime: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
-  requestPrice: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.primary },
+  requestDesc: { fontSize: 13, color: "#6B7280", fontFamily: "Inter_400Regular", backgroundColor: "#F9FAFB", borderRadius: 8, padding: 10 },
   requestActions: { flexDirection: "row", gap: 10 },
   refuseBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 10, borderWidth: 1.5, borderColor: Colors.error + "40", paddingVertical: 10 },
   refuseBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.error },
   acceptBtn: { flex: 1, borderRadius: 10, overflow: "hidden" },
   acceptBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
   acceptBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
-  activeMissionCard: { borderRadius: 16, overflow: "hidden" },
-  activeMissionGrad: { padding: 16, gap: 8, borderWidth: 1.5, borderColor: Colors.primary + "30", borderRadius: 16 },
-  activeMissionHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  missionStatusDot: { width: 8, height: 8, borderRadius: 4 },
-  activeMissionStatus: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.warning },
-  activeMissionTitle: { fontSize: 17, fontFamily: "Inter_700Bold", color: Colors.light.text },
-  activeMissionClient: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
-  activeMissionAddress: { fontSize: 13, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
-  missionStatusRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 },
-  missionStep: { flex: 1, alignItems: "center", gap: 4 },
-  missionStepDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.light.border },
-  missionStepText: { fontSize: 9, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular", textAlign: "center" },
-  mapsBtn: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, backgroundColor: Colors.primary + "10", borderRadius: 10, padding: 10 },
-  mapsBtnText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  viewAllBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: Colors.primary + "10", borderRadius: 12, padding: 12 },
+  viewAllText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.primary },
 });
