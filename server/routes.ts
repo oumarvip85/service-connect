@@ -160,6 +160,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return res.json({ success: true, user: userWithoutPw });
   });
 
+  app.get("/api/providers", (_req: Request, res: Response) => {
+    const users = getUsers();
+    const providerUsers = users.filter((u) => u.role === "provider");
+    const result = providerUsers.map((u) => {
+      const profile = getProviderProfile(u.id) ?? {};
+      const { password: _pw, ...userWithoutPw } = u;
+      return { ...userWithoutPw, profile };
+    });
+    return res.json({ providers: result });
+  });
+
   app.get("/api/orders", (_req: Request, res: Response) => {
     return res.json({ orders: getOrders() });
   });

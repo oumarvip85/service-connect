@@ -8,8 +8,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Location from "expo-location";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { saveOrder, ServiceOrder } from "@/lib/orders";
+import { getApiUrl } from "@/lib/query-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
@@ -376,21 +376,20 @@ export default function NewOrder() {
     if (!selectedCategory || !selectedZone) return;
     setLoadingProviders(true);
     try {
-      const raw = await AsyncStorage.getItem("@alloservice_users");
-      const users: any[] = raw ? JSON.parse(raw) : [];
-      const providerUsers = users.filter((u) => u.role === "provider");
+      const base = getApiUrl();
+      const res = await fetch(new URL("/api/providers", base).toString());
+      const data = await res.json() as { providers?: any[] };
+      const allProviders: any[] = data.providers ?? [];
 
       const cards: ProviderCard[] = [];
-      for (const u of providerUsers) {
+      for (const u of allProviders) {
         try {
-          const ppRaw = await AsyncStorage.getItem(`@alloservice_provider_${u.id}`);
-          if (!ppRaw) continue;
-          const pp = JSON.parse(ppRaw);
-
+          const pp = u.profile ?? {};
           const hasService =
             pp.services?.some((s: any) => s.categoryId === selectedCategory) ||
             pp.serviceCategory === selectedCategory;
           if (!hasService) continue;
+          if (pp.isProfileComplete === false) continue;
 
           const matchingServices: string[] =
             pp.services
