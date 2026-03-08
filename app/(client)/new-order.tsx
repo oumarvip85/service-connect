@@ -223,15 +223,16 @@ export default function NewOrder() {
               const parts = r.formatted_address
                 .split(",")
                 .map((p) => p.trim())
-                .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI");
-              const main = r.name || parts[0] || "";
+                .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI" && p !== "Abidjan");
+              const main = r.name && r.name !== r.formatted_address ? r.name : (parts[0] || "");
               const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
-              if (!seen.has(main) && main) {
-                seen.add(main);
+              const dedupKey = r.formatted_address;
+              if (!seen.has(dedupKey) && main) {
+                seen.add(dedupKey);
                 suggestions.push({ main, secondary });
               }
             }
-            setAddressSuggestions(suggestions.slice(0, 6));
+            setAddressSuggestions(suggestions.slice(0, 12));
             setLoadingSuggestions(false);
             return;
           }
@@ -499,27 +500,36 @@ export default function NewOrder() {
                   <>
                     <View style={styles.suggestionHeaderRow}>
                       <Ionicons name="search" size={12} color="#9CA3AF" />
-                      <Text style={styles.suggestionHeader}>Suggestions — {selectedZone || "Abidjan"}</Text>
+                      <Text style={styles.suggestionHeader}>
+                        {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone || "Abidjan"}
+                      </Text>
                     </View>
-                    {addressSuggestions.map((s, i) => (
-                      <TouchableOpacity
-                        key={i}
-                        style={[styles.suggestionItem, i === addressSuggestions.length - 1 && { borderBottomWidth: 0 }]}
-                        onPress={() => selectAddress(s)}
-                        activeOpacity={0.7}
-                      >
-                        <View style={styles.suggestionIconWrap}>
-                          <Ionicons name="location" size={16} color={Colors.primary} />
-                        </View>
-                        <View style={styles.suggestionTexts}>
-                          <Text style={styles.suggestionMain} numberOfLines={1}>{s.main}</Text>
-                          {!!s.secondary && (
-                            <Text style={styles.suggestionSub} numberOfLines={1}>{s.secondary}</Text>
-                          )}
-                        </View>
-                        <Ionicons name="return-up-back-outline" size={14} color="#D1D5DB" />
-                      </TouchableOpacity>
-                    ))}
+                    <ScrollView
+                      style={{ maxHeight: 340 }}
+                      keyboardShouldPersistTaps="handled"
+                      nestedScrollEnabled
+                      showsVerticalScrollIndicator={false}
+                    >
+                      {addressSuggestions.map((s, i) => (
+                        <TouchableOpacity
+                          key={i}
+                          style={[styles.suggestionItem, i === addressSuggestions.length - 1 && { borderBottomWidth: 0 }]}
+                          onPress={() => selectAddress(s)}
+                          activeOpacity={0.7}
+                        >
+                          <View style={styles.suggestionIconWrap}>
+                            <Ionicons name="location" size={16} color={Colors.primary} />
+                          </View>
+                          <View style={styles.suggestionTexts}>
+                            <Text style={styles.suggestionMain} numberOfLines={1}>{s.main}</Text>
+                            {!!s.secondary && (
+                              <Text style={styles.suggestionSub} numberOfLines={1}>{s.secondary}</Text>
+                            )}
+                          </View>
+                          <Ionicons name="return-up-back-outline" size={14} color="#D1D5DB" />
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
                   </>
                 )}
               </View>
