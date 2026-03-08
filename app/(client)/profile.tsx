@@ -64,7 +64,7 @@ export default function Profile() {
 
   const handleLogout = async () => {
     await logout();
-    router.replace("/");
+    router.replace("/login");
   };
 
   const menuSections: { title: string; items: MenuItem[] }[] = [
