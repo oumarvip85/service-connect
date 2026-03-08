@@ -186,6 +186,67 @@ async function fetchAddressSuggestionsPhoton(text: string, city: string): Promis
   return suggestions.slice(0, 12);
 }
 
+async function googleNewPlacesAutocomplete(text: string, city: string, key: string): Promise<PlaceSuggestion[]> {
+  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
+  const body = {
+    input: text,
+    languageCode: "fr",
+    regionCode: "CI",
+    includedRegionCodes: ["ci"],
+    locationBias: {
+      circle: {
+        center: { latitude: center.lat, longitude: center.lng },
+        radius: 40000,
+      },
+    },
+  };
+  const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json() as {
+    error?: { status: string; message: string };
+    suggestions?: Array<{
+      placePrediction?: {
+        structuredFormat?: {
+          mainText?: { text: string };
+          secondaryText?: { text: string };
+        };
+        text?: { text: string };
+      };
+      queryPrediction?: { text?: { text: string } };
+    }>;
+  };
+  if (data.error || !data.suggestions) return [];
+  const seen = new Set<string>();
+  const results: PlaceSuggestion[] = [];
+  for (const s of data.suggestions) {
+    const pred = s.placePrediction;
+    const query = s.queryPrediction;
+    let main = "";
+    let secondary = "";
+    if (pred?.structuredFormat?.mainText?.text) {
+      main = pred.structuredFormat.mainText.text;
+      secondary = (pred.structuredFormat.secondaryText?.text ?? "")
+        .replace(/,?\s*Côte d'Ivoire\s*/gi, "").trim();
+    } else if (pred?.text?.text) {
+      const parts = pred.text.text.split(",").map((p) => p.trim()).filter((p) => !/^(Côte d'Ivoire|CI)$/i.test(p));
+      main = parts[0] ?? "";
+      secondary = parts.slice(1).join(", ");
+    } else if (query?.text?.text) {
+      const parts = query.text.text.split(",").map((p) => p.trim()).filter((p) => !/^(Côte d'Ivoire|CI)$/i.test(p));
+      main = parts[0] ?? "";
+      secondary = parts.slice(1).join(", ");
+    }
+    if (main && !seen.has(main + secondary)) {
+      seen.add(main + secondary);
+      results.push({ main, secondary });
+    }
+  }
+  return results;
+}
+
 async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
   const queries = [`${text}, ${city}, Côte d'Ivoire`, `${text}, Côte d'Ivoire`];
   const seen = new Set<string>();
@@ -339,12 +400,26 @@ export default function NewOrder() {
     debounceRef.current = setTimeout(async () => {
       try {
         const city = selectedZone || "Abidjan";
-        const photon = await fetchAddressSuggestionsPhoton(text, city);
-        if (photon.length > 0) {
-          setAddressSuggestions(photon);
+        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY ?? "";
+
+        const [googleResults, photonResults] = await Promise.all([
+          key ? googleNewPlacesAutocomplete(text, city, key).catch(() => [] as PlaceSuggestion[]) : Promise.resolve([] as PlaceSuggestion[]),
+          fetchAddressSuggestionsPhoton(text, city).catch(() => [] as PlaceSuggestion[]),
+        ]);
+
+        const seen = new Set<string>();
+        const merged: PlaceSuggestion[] = [];
+        for (const s of [...googleResults, ...photonResults]) {
+          const k = s.main + "||" + s.secondary;
+          if (!seen.has(k)) { seen.add(k); merged.push(s); }
+        }
+
+        if (merged.length > 0) {
+          setAddressSuggestions(merged.slice(0, 12));
           setLoadingSuggestions(false);
           return;
         }
+
         const nominatim = await fetchAddressSuggestionsNominatim(text, city);
         setAddressSuggestions(nominatim);
       } catch {
