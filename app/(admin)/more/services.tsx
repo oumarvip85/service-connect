@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -10,13 +10,21 @@ import {
   Platform,
   Alert,
   Switch,
+  ScrollView,
+  ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { SERVICE_ITEMS, getCategoryById } from "@/constants/services-data";
+import { SERVICE_ITEMS, SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
+import {
+  getServiceRequests,
+  approveServiceRequest,
+  updateRequestStatus,
+  CustomServiceRequest,
+} from "@/lib/custom-services";
 
 interface Service {
   id: string;
@@ -26,35 +34,54 @@ interface Service {
   color: string;
   basePrice: string;
   active: boolean;
-  providers: number;
-  orders: number;
+  isCustom?: boolean;
 }
 
-const INITIAL_SERVICES: Service[] = SERVICE_ITEMS.map((item) => {
-  const cat = getCategoryById(item.categoryId);
-  return {
-    id: item.id,
-    name: item.name,
-    category: cat?.label ?? item.categoryId,
-    icon: cat?.icon ?? "apps",
-    color: cat?.color ?? Colors.primary,
-    basePrice: item.basePrice,
-    active: true,
-    providers: 0,
-    orders: 0,
-  };
-});
+const buildInitialServices = (): Service[] =>
+  SERVICE_ITEMS.map((item) => {
+    const cat = getCategoryById(item.categoryId);
+    return {
+      id: item.id,
+      name: item.name,
+      category: cat?.label ?? item.categoryId,
+      icon: cat?.icon ?? "apps",
+      color: cat?.color ?? Colors.primary,
+      basePrice: item.basePrice,
+      active: true,
+    };
+  });
 
 export default function ServicesScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const [services, setServices] = useState<Service[]>(INITIAL_SERVICES);
+
+  const [services, setServices] = useState<Service[]>(buildInitialServices);
+  const [pendingRequests, setPendingRequests] = useState<CustomServiceRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(true);
+  const [activeTab, setActiveTab] = useState<"catalog" | "requests">("catalog");
+
   const [selected, setSelected] = useState<Service | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [addModal, setAddModal] = useState(false);
   const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("");
+  const [newCategoryId, setNewCategoryId] = useState("");
   const [newPrice, setNewPrice] = useState("");
+  const [showCatPicker, setShowCatPicker] = useState(false);
+
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
+  const loadRequests = useCallback(async () => {
+    setLoadingRequests(true);
+    const all = await getServiceRequests();
+    setPendingRequests(all.filter((r) => r.status === "pending"));
+    setLoadingRequests(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadRequests();
+    }, [loadRequests])
+  );
 
   const toggleActive = (id: string) => {
     setServices((prev) => prev.map((s) => s.id === id ? { ...s, active: !s.active } : s));
@@ -64,36 +91,80 @@ export default function ServicesScreen() {
   const deleteService = (id: string) => {
     Alert.alert("Supprimer le service", "Êtes-vous sûr ?", [
       { text: "Annuler", style: "cancel" },
-      { text: "Supprimer", style: "destructive", onPress: () => {
-        setServices((prev) => prev.filter((s) => s.id !== id));
-        setModalVisible(false);
-      }},
+      {
+        text: "Supprimer", style: "destructive", onPress: () => {
+          setServices((prev) => prev.filter((s) => s.id !== id));
+          setModalVisible(false);
+        },
+      },
     ]);
   };
 
   const addService = () => {
     if (!newName.trim()) return;
+    const cat = getCategoryById(newCategoryId);
     const newService: Service = {
       id: Date.now().toString(),
       name: newName.trim(),
-      category: newCategory.trim() || "Général",
-      icon: "ellipse",
-      color: Colors.primary,
+      category: cat?.label ?? "Général",
+      icon: cat?.icon ?? "ellipse",
+      color: cat?.color ?? Colors.primary,
       basePrice: newPrice.trim() || "5 000",
       active: true,
-      providers: 0,
-      orders: 0,
     };
     setServices((prev) => [...prev, newService]);
-    setNewName(""); setNewCategory(""); setNewPrice("");
+    setNewName(""); setNewCategoryId(""); setNewPrice("");
     setAddModal(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleApprove = async (req: CustomServiceRequest) => {
+    setApprovingId(req.id);
+    await approveServiceRequest(req);
+    const cat = getCategoryById(req.categoryId);
+    setServices((prev) => [
+      ...prev,
+      {
+        id: "custom_" + req.id,
+        name: req.serviceName,
+        category: cat?.label ?? req.categoryLabel,
+        icon: cat?.icon ?? "apps",
+        color: cat?.color ?? Colors.primary,
+        basePrice: req.basePrice,
+        active: true,
+        isCustom: true,
+      },
+    ]);
+    setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
+    setApprovingId(null);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleReject = (req: CustomServiceRequest) => {
+    Alert.alert(
+      "Rejeter la demande",
+      `Rejeter le service "${req.serviceName}" proposé par ${req.requestedByName} ?`,
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Rejeter", style: "destructive", onPress: async () => {
+            await updateRequestStatus(req.id, "rejected");
+            setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          },
+        },
+      ]
+    );
   };
 
   const renderService = ({ item }: { item: Service }) => (
     <Pressable
       style={({ pressed }) => [styles.card, { opacity: pressed ? 0.95 : 1 }]}
-      onPress={() => { setSelected(item); setModalVisible(true); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+      onPress={() => {
+        setSelected(item);
+        setModalVisible(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }}
     >
       <View style={[styles.serviceIcon, { backgroundColor: item.color + "18" }]}>
         <Ionicons name={item.icon as any} size={24} color={item.color} />
@@ -106,15 +177,14 @@ export default function ServicesScreen() {
               {item.active ? "Actif" : "Inactif"}
             </Text>
           </View>
+          {item.isCustom && (
+            <View style={[styles.badge, { backgroundColor: Colors.primary + "18" }]}>
+              <Text style={[styles.badgeText, { color: Colors.primary }]}>Nouveau</Text>
+            </View>
+          )}
         </View>
         <Text style={styles.serviceCategory}>{item.category}</Text>
-        <View style={styles.serviceMeta}>
-          <Text style={styles.metaText}>{item.providers} prestataires</Text>
-          <Text style={styles.dot}>·</Text>
-          <Text style={styles.metaText}>{item.orders} commandes</Text>
-          <Text style={styles.dot}>·</Text>
-          <Text style={[styles.metaText, { color: Colors.primary }]}>Dès {item.basePrice} FCFA</Text>
-        </View>
+        <Text style={[styles.metaText, { color: Colors.primary }]}>Dès {item.basePrice} FCFA</Text>
       </View>
       <Switch
         value={item.active}
@@ -124,6 +194,55 @@ export default function ServicesScreen() {
       />
     </Pressable>
   );
+
+  const renderRequest = (req: CustomServiceRequest) => {
+    const cat = getCategoryById(req.categoryId);
+    const isProcessing = approvingId === req.id;
+    const date = new Date(req.createdAt).toLocaleDateString("fr-FR");
+    return (
+      <View key={req.id} style={styles.requestCard}>
+        <View style={[styles.requestIconWrap, { backgroundColor: (cat?.color ?? Colors.primary) + "18" }]}>
+          <Ionicons name={(cat?.icon ?? "apps") as any} size={22} color={cat?.color ?? Colors.primary} />
+        </View>
+        <View style={styles.requestInfo}>
+          <Text style={styles.requestName}>{req.serviceName}</Text>
+          <Text style={styles.requestCategory}>{req.categoryLabel}</Text>
+          <View style={styles.requestMeta}>
+            <Ionicons name="person-outline" size={12} color={Colors.light.textTertiary} />
+            <Text style={styles.requestMetaText}>{req.requestedByName}</Text>
+            <Text style={styles.metaDot}>·</Text>
+            <Text style={styles.requestMetaText}>{req.basePrice} FCFA</Text>
+            <Text style={styles.metaDot}>·</Text>
+            <Text style={styles.requestMetaText}>{date}</Text>
+          </View>
+          <View style={styles.requestActions}>
+            <Pressable
+              style={[styles.requestBtn, styles.approveBtn, { opacity: isProcessing ? 0.6 : 1 }]}
+              onPress={() => handleApprove(req)}
+              disabled={isProcessing}
+            >
+              {isProcessing ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="checkmark-circle-outline" size={16} color="#fff" />
+                  <Text style={styles.approveBtnText}>Approuver</Text>
+                </>
+              )}
+            </Pressable>
+            <Pressable
+              style={[styles.requestBtn, styles.rejectBtn]}
+              onPress={() => handleReject(req)}
+              disabled={isProcessing}
+            >
+              <Ionicons name="close-circle-outline" size={16} color={Colors.error} />
+              <Text style={styles.rejectBtnText}>Rejeter</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -136,19 +255,69 @@ export default function ServicesScreen() {
             <Text style={styles.headerTitle}>Services</Text>
             <Text style={styles.headerSub}>{services.length} services configurés</Text>
           </View>
+          {activeTab === "catalog" && (
+            <Pressable style={styles.addBtn} onPress={() => setAddModal(true)}>
+              <Ionicons name="add" size={22} color="#fff" />
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.tabs}>
           <Pressable
-            style={styles.addBtn}
-            onPress={() => setAddModal(true)}
+            style={[styles.tab, activeTab === "catalog" && styles.tabActive]}
+            onPress={() => setActiveTab("catalog")}
           >
-            <Ionicons name="add" size={22} color="#fff" />
+            <Text style={[styles.tabText, activeTab === "catalog" && styles.tabTextActive]}>
+              Catalogue
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.tab, activeTab === "requests" && styles.tabActive]}
+            onPress={() => setActiveTab("requests")}
+          >
+            <Text style={[styles.tabText, activeTab === "requests" && styles.tabTextActive]}>
+              Demandes
+            </Text>
+            {pendingRequests.length > 0 && (
+              <View style={styles.tabBadge}>
+                <Text style={styles.tabBadgeText}>{pendingRequests.length}</Text>
+              </View>
+            )}
           </Pressable>
         </View>
       </View>
 
-      <FlatList
-        data={services} keyExtractor={(i) => i.id} renderItem={renderService}
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 40 }}
-      />
+      {activeTab === "catalog" ? (
+        <FlatList
+          data={services}
+          keyExtractor={(i) => i.id}
+          renderItem={renderService}
+          contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 40 }}
+        />
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: Platform.OS === "web" ? 34 : insets.bottom + 40 }}
+        >
+          {loadingRequests ? (
+            <ActivityIndicator color={Colors.primary} style={{ marginTop: 40 }} />
+          ) : pendingRequests.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Ionicons name="checkmark-circle-outline" size={48} color={Colors.success} />
+              <Text style={styles.emptyTitle}>Aucune demande en attente</Text>
+              <Text style={styles.emptyText}>
+                Les nouveaux services proposés par les prestataires apparaîtront ici.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.sectionLabel}>
+                {pendingRequests.length} demande{pendingRequests.length > 1 ? "s" : ""} en attente d'approbation
+              </Text>
+              {pendingRequests.map(renderRequest)}
+            </>
+          )}
+        </ScrollView>
+      )}
 
       <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
         <Pressable style={styles.overlay} onPress={() => setModalVisible(false)}>
@@ -167,9 +336,8 @@ export default function ServicesScreen() {
                 </View>
                 <View style={styles.statsRow}>
                   {[
-                    { label: "Prestataires", value: selected.providers.toString() },
-                    { label: "Commandes", value: selected.orders.toString() },
                     { label: "Prix de base", value: `${selected.basePrice} FCFA` },
+                    { label: "Statut", value: selected.active ? "Actif" : "Inactif" },
                   ].map((s) => (
                     <View key={s.label} style={styles.statItem}>
                       <Text style={styles.statValue}>{s.value}</Text>
@@ -203,22 +371,68 @@ export default function ServicesScreen() {
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.addTitle}>Nouveau service</Text>
-            {[
-              { placeholder: "Nom du service (ex: Plomberie)", value: newName, setter: setNewName },
-              { placeholder: "Catégorie (ex: Maison)", value: newCategory, setter: setNewCategory },
-              { placeholder: "Prix de base en FCFA (ex: 10000)", value: newPrice, setter: setNewPrice },
-            ].map((field, idx) => (
-              <View key={idx} style={styles.inputWrapper}>
-                <TextInput
-                  style={styles.input}
-                  placeholder={field.placeholder}
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={field.value}
-                  onChangeText={field.setter}
-                  keyboardType={idx === 2 ? "numeric" : "default"}
-                />
+
+            <View style={styles.inputWrapper}>
+              <TextInput
+                style={styles.input}
+                placeholder="Nom du service (ex: Réparation machine à laver)"
+                placeholderTextColor={Colors.light.textTertiary}
+                value={newName}
+                onChangeText={setNewName}
+              />
+            </View>
+
+            <Text style={styles.addFieldLabel}>Catégorie</Text>
+            <Pressable
+              style={styles.inputWrapper}
+              onPress={() => setShowCatPicker(!showCatPicker)}
+            >
+              {newCategoryId ? (
+                (() => {
+                  const cat = getCategoryById(newCategoryId);
+                  return (
+                    <View style={{ flexDirection: "row", alignItems: "center", flex: 1, gap: 10 }}>
+                      <Ionicons name={(cat?.icon ?? "apps") as any} size={18} color={cat?.color ?? Colors.primary} />
+                      <Text style={[styles.input, { flex: 1 }]}>{cat?.label}</Text>
+                    </View>
+                  );
+                })()
+              ) : (
+                <Text style={[styles.input, { color: Colors.light.textTertiary, flex: 1 }]}>
+                  Choisir une catégorie
+                </Text>
+              )}
+              <Ionicons name={showCatPicker ? "chevron-up" : "chevron-down"} size={16} color={Colors.light.textTertiary} />
+            </Pressable>
+            {showCatPicker && (
+              <View style={[styles.inputWrapper, { height: 180, padding: 0, borderRadius: 12 }]}>
+                <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} style={{ width: "100%" }}>
+                  {SERVICE_CATEGORIES.map((c) => (
+                    <Pressable
+                      key={c.id}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderBottomWidth: 1, borderBottomColor: Colors.light.border, backgroundColor: newCategoryId === c.id ? Colors.primary + "08" : "#fff" }}
+                      onPress={() => { setNewCategoryId(c.id); setShowCatPicker(false); }}
+                    >
+                      <Ionicons name={c.icon as any} size={16} color={c.color} />
+                      <Text style={{ flex: 1, fontSize: 14, color: Colors.light.text, fontFamily: "Inter_400Regular" }}>{c.label}</Text>
+                      {newCategoryId === c.id && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
+                    </Pressable>
+                  ))}
+                </ScrollView>
               </View>
-            ))}
+            )}
+
+            <View style={styles.inputWrapper}>
+              <TextInput
+                style={styles.input}
+                placeholder="Prix de base en FCFA (ex: 10000)"
+                placeholderTextColor={Colors.light.textTertiary}
+                value={newPrice}
+                onChangeText={setNewPrice}
+                keyboardType="numeric"
+              />
+            </View>
+
             <Pressable
               style={[styles.addConfirmBtn, { opacity: newName.trim() ? 1 : 0.5 }]}
               onPress={addService}
@@ -236,25 +450,48 @@ export default function ServicesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.light.background },
-  header: { paddingHorizontal: 20, paddingBottom: 16, backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: Colors.light.border },
+  header: { paddingHorizontal: 20, paddingBottom: 0, backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: Colors.light.border },
   backBtn: { marginBottom: 12 },
-  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   headerTitle: { fontSize: 24, fontFamily: "Inter_700Bold", color: Colors.light.text },
   headerSub: { fontSize: 13, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular", marginTop: 2 },
   addBtn: { width: 44, height: 44, borderRadius: 13, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center" },
+  tabs: { flexDirection: "row", gap: 4, paddingBottom: 0 },
+  tab: { flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: "transparent", flexDirection: "row", justifyContent: "center", gap: 6 },
+  tabActive: { borderBottomColor: Colors.primary },
+  tabText: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
+  tabTextActive: { color: Colors.primary, fontFamily: "Inter_600SemiBold" },
+  tabBadge: { backgroundColor: Colors.error, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 },
+  tabBadgeText: { fontSize: 11, fontFamily: "Inter_700Bold", color: "#fff" },
   card: { backgroundColor: "#fff", borderRadius: 14, padding: 14, flexDirection: "row", gap: 12, alignItems: "center", shadowColor: Colors.light.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 1, shadowRadius: 4, elevation: 2 },
   serviceIcon: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   serviceInfo: { flex: 1, gap: 3 },
-  serviceNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  serviceName: { flex: 1, fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  serviceNameRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  serviceName: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
   badgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
   serviceCategory: { fontSize: 12, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
-  serviceMeta: { flexDirection: "row", alignItems: "center", gap: 4 },
   metaText: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
-  dot: { color: Colors.light.textTertiary },
+  requestCard: { backgroundColor: "#fff", borderRadius: 14, padding: 14, flexDirection: "row", gap: 12, shadowColor: Colors.light.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 1, shadowRadius: 4, elevation: 2 },
+  requestIconWrap: { width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  requestInfo: { flex: 1, gap: 4 },
+  requestName: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  requestCategory: { fontSize: 12, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular" },
+  requestMeta: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
+  requestMetaText: { fontSize: 12, color: Colors.light.textTertiary, fontFamily: "Inter_400Regular" },
+  metaDot: { color: Colors.light.textTertiary, fontSize: 12 },
+  requestActions: { flexDirection: "row", gap: 8, marginTop: 8 },
+  requestBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 9, borderRadius: 10 },
+  approveBtn: { backgroundColor: Colors.success },
+  approveBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: "#fff" },
+  rejectBtn: { backgroundColor: Colors.error + "15", borderWidth: 1, borderColor: Colors.error + "30" },
+  rejectBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.error },
+  sectionLabel: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary, marginBottom: 4 },
+  emptyBox: { alignItems: "center", gap: 12, paddingTop: 60, paddingHorizontal: 20 },
+  emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  emptyText: { fontSize: 14, color: Colors.light.textSecondary, fontFamily: "Inter_400Regular", textAlign: "center", lineHeight: 20 },
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  sheet: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 16 },
+  sheet: { backgroundColor: "#fff", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 14 },
   sheetHandle: { width: 40, height: 4, backgroundColor: Colors.light.border, borderRadius: 2, alignSelf: "center" },
   sheetHeaderContent: { flexDirection: "row", gap: 14, alignItems: "center" },
   sheetIcon: { width: 56, height: 56, borderRadius: 18, alignItems: "center", justifyContent: "center" },
@@ -268,8 +505,9 @@ const styles = StyleSheet.create({
   actionBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 14, borderRadius: 12 },
   actionText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   addTitle: { fontSize: 20, fontFamily: "Inter_700Bold", color: Colors.light.text },
-  inputWrapper: { backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, height: 50, justifyContent: "center" },
-  input: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
+  addFieldLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: -6 },
+  inputWrapper: { backgroundColor: Colors.light.background, borderRadius: 12, borderWidth: 1.5, borderColor: Colors.light.border, paddingHorizontal: 14, minHeight: 50, justifyContent: "center", flexDirection: "row", alignItems: "center" },
+  input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.text },
   addConfirmBtn: { backgroundColor: Colors.primary, borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   addConfirmText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff" },
 });
