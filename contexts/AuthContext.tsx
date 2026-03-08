@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getApiUrl } from '@/lib/query-client';
 
 export type UserRole = 'admin' | 'client' | 'provider';
 export type ProviderStatus = 'available' | 'on_mission' | 'offline';
-
 export type AccountStatus = 'actif' | 'suspendu' | 'banni';
 
 export interface AuthUser {
@@ -97,8 +97,23 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const ADMIN_CREDENTIALS = { username: 'oumarvip', password: '03260560tfJ@.' };
 const AUTH_KEY = '@alloservice_auth';
-const USERS_KEY = '@alloservice_users';
 const PROVIDER_PROFILE_KEY = '@alloservice_provider_';
+
+async function apiCall(method: string, path: string, body?: unknown): Promise<{ ok: boolean; data: unknown }> {
+  try {
+    const base = getApiUrl();
+    const url = new URL(path, base).toString();
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json();
+    return { ok: res.ok, data };
+  } catch (e) {
+    return { ok: false, data: { error: 'Erreur réseau. Vérifiez votre connexion.' } };
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -113,8 +128,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const u: AuthUser = JSON.parse(stored);
           setUser(u);
           if (u.role === 'provider') {
-            const pp = await AsyncStorage.getItem(PROVIDER_PROFILE_KEY + u.id);
-            if (pp) setProviderProfile(JSON.parse(pp));
+            const { ok, data } = await apiCall('GET', `/api/provider-profile/${u.id}`);
+            if (ok && (data as { profile: ProviderProfile }).profile) {
+              setProviderProfile((data as { profile: ProviderProfile }).profile);
+            } else {
+              const pp = await AsyncStorage.getItem(PROVIDER_PROFILE_KEY + u.id);
+              if (pp) setProviderProfile(JSON.parse(pp));
+            }
           }
         }
       } catch {}
@@ -135,91 +155,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(adminUser);
       return { success: true };
     }
-    try {
-      const usersRaw = await AsyncStorage.getItem(USERS_KEY);
-      const users: Array<AuthUser & { password: string }> = usersRaw ? JSON.parse(usersRaw) : [];
-      const found = users.find((u) => u.username === username && u.password === password);
-      if (found) {
-        if (found.accountStatus === 'suspendu') return { success: false, error: 'Votre compte est suspendu. Contactez le support.' };
-        if (found.accountStatus === 'banni') return { success: false, error: 'Votre compte a été banni définitivement.' };
-        const { password: _pw, ...userWithoutPw } = found;
-        await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(userWithoutPw));
-        let loadedProfile: ProviderProfile | null = null;
-        if (userWithoutPw.role === 'provider') {
-          const pp = await AsyncStorage.getItem(PROVIDER_PROFILE_KEY + userWithoutPw.id);
-          if (pp) loadedProfile = JSON.parse(pp);
-        }
-        setUser(userWithoutPw);
-        if (loadedProfile) setProviderProfile(loadedProfile);
-        return { success: true };
+    const { ok, data } = await apiCall('POST', '/api/auth/login', { username, password });
+    if (!ok) {
+      const d = data as { error?: string };
+      return { success: false, error: d.error || 'Identifiants incorrects.' };
+    }
+    const d = data as { user: AuthUser };
+    await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(d.user));
+    setUser(d.user);
+    if (d.user.role === 'provider') {
+      const { ok: pok, data: pd } = await apiCall('GET', `/api/provider-profile/${d.user.id}`);
+      if (pok && (pd as { profile: ProviderProfile }).profile) {
+        setProviderProfile((pd as { profile: ProviderProfile }).profile);
       }
-    } catch {}
-    return { success: false, error: 'Identifiants incorrects. Veuillez réessayer.' };
+    }
+    return { success: true };
   };
 
   const register = async (data: RegisterData): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const usersRaw = await AsyncStorage.getItem(USERS_KEY);
-      const users: Array<AuthUser & { password: string }> = usersRaw ? JSON.parse(usersRaw) : [];
-      const exists = users.find((u) => u.username === data.username || u.phone === data.phone || u.email === data.email);
-      if (exists) return { success: false, error: 'Un compte avec cet identifiant, email ou téléphone existe déjà.' };
-      const newUser: AuthUser & { password: string } = {
-        id: Date.now().toString() + Math.random().toString(36).substr(2, 6),
-        username: data.username,
-        role: data.role,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        phone: data.phone,
-        email: data.email,
-        password: data.password,
-        profilePhoto: data.profilePhoto,
-        city: data.city,
-        address: data.address,
-        createdAt: new Date().toISOString().split('T')[0],
-      };
-      users.push(newUser);
-      await AsyncStorage.setItem(USERS_KEY, JSON.stringify(users));
-      const { password: _pw, ...userWithoutPw } = newUser;
-      await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(userWithoutPw));
-      setUser(userWithoutPw);
-      if (data.role === 'provider') {
-        const defaultProfile: ProviderProfile = {
-          userId: newUser.id,
-          serviceType: '', serviceLocation: '', serviceCategory: '',
-          yearsExperience: '', description: '', status: 'offline',
-          rating: 0, totalMissions: 0, totalRevenue: 0, skills: [],
-          isProfileComplete: false,
-        };
-        await AsyncStorage.setItem(PROVIDER_PROFILE_KEY + newUser.id, JSON.stringify(defaultProfile));
-        setProviderProfile(defaultProfile);
-      }
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: 'Erreur lors de la création du compte.' };
+    const { ok, data: respData } = await apiCall('POST', '/api/auth/register', data);
+    if (!ok) {
+      const d = respData as { error?: string };
+      return { success: false, error: d.error || 'Erreur lors de la création du compte.' };
     }
+    const d = respData as { user: AuthUser };
+    await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(d.user));
+    setUser(d.user);
+    if (data.role === 'provider') {
+      const { ok: pok, data: pd } = await apiCall('GET', `/api/provider-profile/${d.user.id}`);
+      if (pok && (pd as { profile: ProviderProfile }).profile) {
+        setProviderProfile((pd as { profile: ProviderProfile }).profile);
+      }
+    }
+    return { success: true };
   };
 
   const updateProviderProfile = async (profile: Partial<ProviderProfile>) => {
     if (!user) return;
-    const updated = { ...(providerProfile || {}), ...profile } as ProviderProfile;
-    await AsyncStorage.setItem(PROVIDER_PROFILE_KEY + user.id, JSON.stringify(updated));
-    setProviderProfile(updated);
+    const merged = { ...(providerProfile || {}), ...profile } as ProviderProfile;
+    const { ok, data } = await apiCall('POST', `/api/provider-profile/${user.id}`, merged);
+    if (ok && (data as { profile: ProviderProfile }).profile) {
+      setProviderProfile((data as { profile: ProviderProfile }).profile);
+    } else {
+      setProviderProfile(merged);
+    }
+    await AsyncStorage.setItem(PROVIDER_PROFILE_KEY + user.id, JSON.stringify(merged));
   };
 
-  const updateUserProfile = async (data: Partial<AuthUser>) => {
+  const updateUserProfile = async (updates: Partial<AuthUser>) => {
     if (!user) return;
-    const updated = { ...user, ...data };
+    const updated = { ...user, ...updates };
+    await apiCall('PATCH', `/api/auth/user/${user.id}`, updates);
     await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(updated));
     setUser(updated);
-    try {
-      const usersRaw = await AsyncStorage.getItem(USERS_KEY);
-      const users: Array<AuthUser & { password: string }> = usersRaw ? JSON.parse(usersRaw) : [];
-      const idx = users.findIndex((u) => u.id === user.id);
-      if (idx !== -1) {
-        users[idx] = { ...users[idx], ...data };
-        await AsyncStorage.setItem(USERS_KEY, JSON.stringify(users));
-      }
-    } catch {}
   };
 
   const setProviderStatus = async (status: ProviderStatus) => {

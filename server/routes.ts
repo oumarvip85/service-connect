@@ -1,5 +1,10 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "node:http";
+import { randomUUID } from "crypto";
+import {
+  getUsers, saveUsers, getProviderProfile, saveProviderProfile,
+  type StoredUser, type StoredProviderProfile,
+} from "./data-store";
 
 const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
   Cocody: { lat: 5.3500, lng: -3.9833 },
@@ -18,7 +23,7 @@ const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
 
 export async function registerRoutes(app: Express): Promise<Server> {
 
-  app.get("/api/places/search", async (req, res) => {
+  app.get("/api/places/search", async (req: Request, res: Response) => {
     const { input, zone } = req.query as { input?: string; zone?: string };
     if (!input || input.trim().length < 2) {
       return res.json({ results: [] });
@@ -45,11 +50,113 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`;
       const response = await fetch(url);
-      const data = await response.json() as any;
+      const data = await response.json() as unknown;
       return res.json(data);
     } catch {
       return res.json({ results: [], error: "fetch_failed" });
     }
+  });
+
+  app.post("/api/auth/register", (req: Request, res: Response) => {
+    const { username, password, role, firstName, lastName, phone, email, city, address, profilePhoto } = req.body;
+    if (!username || !password || !role || !firstName || !lastName || !phone || !email || !city) {
+      return res.status(400).json({ success: false, error: "Champs obligatoires manquants." });
+    }
+    const users = getUsers();
+    const exists = users.find((u) =>
+      u.username === username || u.phone === phone || u.email === email
+    );
+    if (exists) {
+      return res.status(409).json({ success: false, error: "Un compte avec cet identifiant, email ou téléphone existe déjà." });
+    }
+    const newUser: StoredUser = {
+      id: randomUUID(),
+      username, password, role, firstName, lastName, phone, email,
+      city, address: address || "",
+      profilePhoto,
+      createdAt: new Date().toISOString().split("T")[0],
+      accountStatus: "actif",
+    };
+    users.push(newUser);
+    saveUsers(users);
+    const { password: _pw, ...userWithoutPw } = newUser;
+    if (role === "provider") {
+      saveProviderProfile(newUser.id, {
+        userId: newUser.id,
+        serviceType: "", serviceLocation: "", serviceCategory: "",
+        yearsExperience: "", description: "", status: "offline",
+        rating: 0, totalMissions: 0, totalRevenue: 0, skills: [],
+        isProfileComplete: false,
+      });
+    }
+    return res.json({ success: true, user: userWithoutPw });
+  });
+
+  app.post("/api/auth/login", (req: Request, res: Response) => {
+    const { username, password } = req.body;
+    if (!username || !password) {
+      return res.status(400).json({ success: false, error: "Identifiants manquants." });
+    }
+    const users = getUsers();
+    const found = users.find((u) => u.username === username && u.password === password);
+    if (!found) {
+      return res.status(401).json({ success: false, error: "Identifiants incorrects. Veuillez réessayer." });
+    }
+    if (found.accountStatus === "suspendu") {
+      return res.status(403).json({ success: false, error: "Votre compte est suspendu. Contactez le support." });
+    }
+    if (found.accountStatus === "banni") {
+      return res.status(403).json({ success: false, error: "Votre compte a été banni définitivement." });
+    }
+    const { password: _pw, ...userWithoutPw } = found;
+    return res.json({ success: true, user: userWithoutPw });
+  });
+
+  app.get("/api/auth/user/:id", (req: Request, res: Response) => {
+    const users = getUsers();
+    const found = users.find((u) => u.id === req.params.id);
+    if (!found) return res.status(404).json({ error: "Utilisateur introuvable." });
+    const { password: _pw, ...userWithoutPw } = found;
+    return res.json({ user: userWithoutPw });
+  });
+
+  app.patch("/api/auth/user/:id", (req: Request, res: Response) => {
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Utilisateur introuvable." });
+    users[idx] = { ...users[idx], ...req.body, id: users[idx].id, password: users[idx].password };
+    saveUsers(users);
+    const { password: _pw, ...userWithoutPw } = users[idx];
+    return res.json({ success: true, user: userWithoutPw });
+  });
+
+  app.get("/api/provider-profile/:userId", (req: Request, res: Response) => {
+    const profile = getProviderProfile(req.params.userId);
+    if (!profile) return res.status(404).json({ error: "Profil introuvable." });
+    return res.json({ profile });
+  });
+
+  app.post("/api/provider-profile/:userId", (req: Request, res: Response) => {
+    const existing = getProviderProfile(req.params.userId) ?? { userId: req.params.userId };
+    const updated: StoredProviderProfile = { ...existing, ...req.body, userId: req.params.userId };
+    saveProviderProfile(req.params.userId, updated);
+    return res.json({ success: true, profile: updated });
+  });
+
+  app.get("/api/admin/users", (_req: Request, res: Response) => {
+    const users = getUsers();
+    const safe = users.map(({ password: _pw, ...u }) => u);
+    return res.json({ users: safe });
+  });
+
+  app.patch("/api/admin/users/:id", (req: Request, res: Response) => {
+    const users = getUsers();
+    const idx = users.findIndex((u) => u.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Utilisateur introuvable." });
+    users[idx] = { ...users[idx], ...req.body, id: users[idx].id, password: users[idx].password };
+    saveUsers(users);
+    const { password: _pw, ...userWithoutPw } = users[idx];
+    return res.json({ success: true, user: userWithoutPw });
   });
 
   const httpServer = createServer(app);
