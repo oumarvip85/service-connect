@@ -92,6 +92,7 @@ export default function RequestsScreen() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [advancing, setAdvancing] = useState<string | null>(null);
 
   const loadData = useCallback(() => {
     if (!user) return;
@@ -130,6 +131,23 @@ export default function RequestsScreen() {
       loadData();
       setExpanded(null);
     });
+  };
+
+  const handleAdvance = (order: ServiceOrder) => {
+    const currentIdx = MISSION_STEPS.indexOf(order.status as typeof MISSION_STEPS[number]);
+    if (currentIdx < 0 || currentIdx >= MISSION_STEPS.length - 1) return;
+    const nextStatus = MISSION_STEPS[currentIdx + 1];
+    setAdvancing(order.id);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    updateOrder(order.id, { status: nextStatus }).then(() => {
+      loadData();
+      setAdvancing(null);
+    });
+  };
+
+  const callClient = (phone?: string) => {
+    if (!phone) return;
+    Linking.openURL(`tel:${phone.replace(/\s/g, "")}`);
   };
 
   const getDisplayStatus = (order: ServiceOrder): string => {
@@ -332,6 +350,55 @@ export default function RequestsScreen() {
                           </Pressable>
                         </View>
                       )}
+
+                      {/* Action buttons for active missions */}
+                      {ACTIVE_MISSION_STATUSES.has(order.status) && order.status !== "completed" && (() => {
+                        const isAdvancing = advancing === order.id;
+                        const ADVANCE_CONFIG: Record<string, { label: string; icon: string }> = {
+                          accepted: { label: "Je suis en route", icon: "car-outline" },
+                          en_route: { label: "Commencer la prestation", icon: "construct-outline" },
+                          in_progress: { label: "Terminer la prestation", icon: "checkmark-done-circle-outline" },
+                        };
+                        const advBtn = ADVANCE_CONFIG[order.status];
+                        const isFinishing = order.status === "in_progress";
+                        return (
+                          <View style={styles.actionRow}>
+                            {order.clientPhone && (
+                              <Pressable style={styles.callBtn} onPress={() => callClient(order.clientPhone)}>
+                                <Ionicons name="call-outline" size={18} color={Colors.primary} />
+                                <Text style={styles.callBtnText}>Appeler</Text>
+                              </Pressable>
+                            )}
+                            {advBtn && (
+                              <Pressable
+                                style={[styles.advanceBtn, isAdvancing && styles.advanceBtnLoading]}
+                                onPress={() => handleAdvance(order)}
+                                disabled={isAdvancing}
+                              >
+                                <LinearGradient
+                                  colors={isFinishing ? [Colors.success, "#059669"] : [Colors.primary, Colors.primaryDark]}
+                                  style={styles.advanceBtnGrad}
+                                  start={{ x: 0, y: 0 }}
+                                  end={{ x: 1, y: 0 }}
+                                >
+                                  {isAdvancing
+                                    ? <ActivityIndicator size="small" color="#fff" />
+                                    : <Ionicons name={advBtn.icon as any} size={18} color="#fff" />
+                                  }
+                                  <Text style={styles.advanceBtnText}>{advBtn.label}</Text>
+                                </LinearGradient>
+                              </Pressable>
+                            )}
+                          </View>
+                        );
+                      })()}
+
+                      {order.status === "completed" && (
+                        <View style={styles.completedBanner}>
+                          <Ionicons name="checkmark-done-circle" size={20} color={Colors.success} />
+                          <Text style={styles.completedText}>Prestation terminée avec succès</Text>
+                        </View>
+                      )}
                     </View>
                   )}
 
@@ -394,6 +461,14 @@ const styles = StyleSheet.create({
   acceptBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
   expandIcon: { alignItems: "center" },
   addressText: { color: Colors.primary, textDecorationLine: "underline", fontFamily: "Inter_500Medium" },
+  callBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 10, borderWidth: 1.5, borderColor: Colors.primary + "40", paddingVertical: 10, paddingHorizontal: 16 },
+  callBtnText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  advanceBtn: { flex: 1, borderRadius: 10, overflow: "hidden", minWidth: 160 },
+  advanceBtnLoading: { opacity: 0.7 },
+  advanceBtnGrad: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, paddingHorizontal: 12 },
+  advanceBtnText: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#fff" },
+  completedBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: Colors.success + "15", borderRadius: 10, padding: 12 },
+  completedText: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.success },
   stepperWrap: { flexDirection: "row", alignItems: "flex-start", paddingVertical: 8, paddingHorizontal: 4, backgroundColor: Colors.light.background, borderRadius: 10, padding: 12 },
   stepItem: { flex: 1, alignItems: "center", gap: 6 },
   stepDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: Colors.light.border, alignItems: "center", justifyContent: "center" },
