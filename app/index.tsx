@@ -14,11 +14,12 @@ export default function Index() {
     );
   }
 
-  if (!user) return <Redirect href="/login" />;
-  if (user.role === "admin") return <Redirect href="/(admin)" />;
-  if (user.role === "provider") {
+  if (user?.role === "admin") return <Redirect href="/(admin)" />;
+
+  if (user?.role === "provider") {
     if (!providerProfile?.isProfileComplete) return <Redirect href="/professional-setup" />;
     return <Redirect href="/(provider)" />;
   }
-  return <Redirect href="/login" />;
+
+  return <Redirect href="/(client)" />;
 }

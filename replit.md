@@ -44,6 +44,60 @@ constants/
   colors.ts            # Thème Orange (#F97316) + Navy (#0F172A)
 ```
 
+## Structure des fichiers (suite)
+
+```
+app/
+  (client)/
+    _layout.tsx          # Navigation 5 onglets client
+    index.tsx            # Accueil public (services visibles sans connexion)
+    orders.tsx           # Mes commandes (auth requise)
+    new-order.tsx        # Nouvelle demande en 3 étapes (auth requise)
+    messages.tsx         # Chat avec prestataires (auth requise)
+    profile.tsx          # Profil client (invite à se connecter si guest)
+    addresses.tsx        # Gestion des adresses
+    order-detail.tsx     # Suivi en temps réel d'une commande
+    support.tsx          # FAQ + tickets de support
+    profile-edit.tsx     # Modifier profil / mot de passe
+    payment-history.tsx  # Historique des paiements
+    review.tsx           # Évaluer un prestataire
+    notifications.tsx    # Notifications
+
+  register.tsx           # Inscription (choix rôle: Client / Prestataire)
+  professional-setup.tsx # Config profil prestataire (après inscription prestataire)
+
+  (provider)/
+    _layout.tsx          # Navigation 5 onglets prestataire
+    ... (Accueil, Demandes, Missions, Revenus, Plus + sous-écrans)
+```
+
+## Routing (index.tsx)
+- **Admin** → /(admin)
+- **Provider** (profil complet) → /(provider)
+- **Provider** (profil incomplet) → /professional-setup
+- **Client** + **Guest** (non connecté) → /(client)
+
+## Fonctionnalités Client
+
+### Accès public (sans connexion)
+- Voir toutes les catégories de services (Plomberie, Électricité, Ménage, Livraison, etc.)
+- Rechercher un service par nom
+- Filtrer par zone d'Abidjan
+- Voir les meilleurs prestataires (note 4.7+)
+- Clic sur "Commander" → redirection vers /login
+
+### Accès connecté (role: client)
+1. **Gestion du profil** — photo, prénom, nom, email, adresse, mot de passe
+2. **Adresses** — Maison / Bureau / Autre, ajout / modification / suppression / adresse par défaut
+3. **Nouvelle demande** — 3 étapes : choix service → détails (description, adresse, zone, horaire) → paiement (Wave/Orange/MTN/Espèces)
+4. **Suivi commandes** — statuts : En attente → Accepté → En route → En cours → Terminé
+5. **Détail commande** — timeline visuelle, contact prestataire (appel/chat)
+6. **Messages** — chat avec le prestataire
+7. **Paiements** — historique avec détail montant, commission 15%, mode de paiement
+8. **Évaluation** — notes 1-5 étoiles, tags, commentaire libre
+9. **Notifications** — marquer lues, types: commande / promo / paiement / système
+10. **Support** — FAQ accordéon + tickets par catégorie (commande, paiement, remboursement...)
+
 ## Fonctionnalités Admin (Étape 1)
 
 1. **Tableau de bord** — Stats en temps réel (commandes, revenus FCFA, prestataires, clients)
