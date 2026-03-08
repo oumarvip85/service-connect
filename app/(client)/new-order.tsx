@@ -95,6 +95,8 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
 
 const CI_BBOX = "-8.6026,4.3616,-2.4975,10.7411";
 
+const STREET_KEYWORDS = /^(avenue|boulevard|rue|allée|allée|impasse|voie|passage|chemin|route|av\.|bd\.?|blvd\.?)\s/i;
+
 type PhotonFeature = {
   properties: {
     name?: string;
@@ -109,50 +111,83 @@ type PhotonFeature = {
   };
 };
 
-function parsePhotonFeature(f: PhotonFeature): PlaceSuggestion | null {
+function parsePhotonFeature(f: PhotonFeature): { suggestion: PlaceSuggestion; dedupKey: string } | null {
   const p = f.properties;
+  const isRoad = p.osm_key === "highway";
   const main = p.name || (p.housenumber ? `${p.housenumber} ${p.street}` : p.street) || "";
   if (!main) return null;
   const parts: string[] = [];
-  if (p.street && p.name && p.name !== p.street) parts.push(p.street);
+  if (!isRoad && p.street && p.name && p.name !== p.street) parts.push(p.street);
   if (p.district) parts.push(p.district);
   const locality = p.city || p.state;
   if (locality && locality !== p.district && locality !== "Côte d'Ivoire") parts.push(locality);
   const secondary = parts.join(", ");
-  return { main, secondary };
+  const dedupKey = isRoad ? `${main}||${p.district ?? ""}` : `${main}||${secondary}`;
+  return { suggestion: { main, secondary }, dedupKey };
+}
+
+async function photonSearch(q: string, city: string, limit = 15): Promise<Array<{ suggestion: PlaceSuggestion; dedupKey: string }>> {
+  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
+  const p = new URLSearchParams({ q, lang: "fr", limit: String(limit), lat: String(center.lat), lon: String(center.lng), bbox: CI_BBOX });
+  const res = await fetch(`https://photon.komoot.io/api/?${p}`, { headers: { "User-Agent": "AlloService/1.0" } });
+  const data = await res.json() as { features?: PhotonFeature[] };
+  const out: Array<{ suggestion: PlaceSuggestion; dedupKey: string }> = [];
+  for (const f of data.features ?? []) {
+    const r = parsePhotonFeature(f);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+async function nominatimStreetSearch(street: string, city: string): Promise<PlaceSuggestion[]> {
+  const res = await fetch(
+    `https://nominatim.openstreetmap.org/search?street=${encodeURIComponent(street)}&city=${encodeURIComponent(city)}&countrycodes=ci&format=json&limit=8&accept-language=fr`,
+    { headers: { "User-Agent": "AlloService/1.0" } }
+  );
+  const data = await res.json() as Array<{ display_name: string }>;
+  return (data ?? []).map((item) => {
+    const parts = item.display_name.split(", ").filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
+    return { main: parts[0] ?? "", secondary: parts.slice(1, 4).join(", ") };
+  }).filter((s) => s.main);
 }
 
 async function fetchAddressSuggestionsPhoton(text: string, city: string): Promise<PlaceSuggestion[]> {
-  const center = CITY_COORDS[city] ?? CITY_COORDS["Abidjan"];
-  const p = new URLSearchParams({
-    q: text,
-    lang: "fr",
-    limit: "15",
-    lat: String(center.lat),
-    lon: String(center.lng),
-    bbox: CI_BBOX,
-  });
-  const res = await fetch(`https://photon.komoot.io/api/?${p}`, { headers: { "User-Agent": "AlloService/1.0" } });
-  const data = await res.json() as { features?: PhotonFeature[] };
-  const features = data.features ?? [];
+  const isStreetQuery = STREET_KEYWORDS.test(text.trim());
 
+  const tasks: Array<Promise<Array<{ suggestion: PlaceSuggestion; dedupKey: string } | PlaceSuggestion>>> = [
+    photonSearch(text, city, 20),
+  ];
+
+  if (isStreetQuery) {
+    tasks.push(
+      nominatimStreetSearch(text, city).then((arr) =>
+        arr.map((s) => ({ suggestion: s, dedupKey: `${s.main}||${s.secondary}` }))
+      )
+    );
+    tasks.push(
+      photonSearch(`${text} ${city}`, city, 10)
+    );
+  }
+
+  const results = await Promise.all(tasks);
   const seen = new Set<string>();
   const suggestions: PlaceSuggestion[] = [];
-  for (const f of features) {
-    const s = parsePhotonFeature(f);
-    if (s && !seen.has(s.main + s.secondary)) {
-      seen.add(s.main + s.secondary);
-      suggestions.push(s);
+
+  for (const batch of results) {
+    for (const item of batch) {
+      const entry = "suggestion" in item ? item : { suggestion: item as PlaceSuggestion, dedupKey: `${(item as PlaceSuggestion).main}||${(item as PlaceSuggestion).secondary}` };
+      if (!seen.has(entry.dedupKey)) {
+        seen.add(entry.dedupKey);
+        suggestions.push(entry.suggestion);
+      }
     }
   }
+
   return suggestions.slice(0, 12);
 }
 
 async function fetchAddressSuggestionsNominatim(text: string, city: string): Promise<PlaceSuggestion[]> {
-  const queries = [
-    `${text}, ${city}, Côte d'Ivoire`,
-    `${text}, Côte d'Ivoire`,
-  ];
+  const queries = [`${text}, ${city}, Côte d'Ivoire`, `${text}, Côte d'Ivoire`];
   const seen = new Set<string>();
   const results: PlaceSuggestion[] = [];
   for (const q of queries) {
@@ -163,7 +198,7 @@ async function fetchAddressSuggestionsNominatim(text: string, city: string): Pro
     );
     const data = await res.json() as Array<{ display_name: string }>;
     for (const item of data ?? []) {
-      const parts = item.display_name.split(", ").filter((s) => s && s !== "Côte d'Ivoire" && s !== "CI");
+      const parts = item.display_name.split(", ").filter((s) => s && !/^(Côte d'Ivoire|CI)$/i.test(s));
       const main = parts[0] ?? "";
       const secondary = parts.slice(1, 4).join(", ");
       if (main && !seen.has(item.display_name)) {
