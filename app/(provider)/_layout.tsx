@@ -38,7 +38,6 @@ export default function ProviderLayout() {
         options={{
           title: "Demandes",
           tabBarIcon: ({ color, size }) => <Ionicons name="notifications" size={size} color={color} />,
-          tabBarBadge: 3,
         }}
       />
       <Tabs.Screen

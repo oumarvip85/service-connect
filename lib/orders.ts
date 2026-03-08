@@ -96,6 +96,13 @@ export async function getRefusedOrdersForProvider(providerId: string): Promise<S
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+export async function getMissionsForProvider(providerId: string): Promise<ServiceOrder[]> {
+  const orders = await getAllOrders();
+  return orders
+    .filter((o) => o.providerId === providerId && o.status !== "pending")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 export function formatRelativeTime(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
   const minutes = Math.floor(diff / 60000);
