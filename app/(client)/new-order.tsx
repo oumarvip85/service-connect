@@ -12,10 +12,9 @@ import { saveOrder, ServiceOrder } from "@/lib/orders";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
-import NativeMap from "@/components/NativeMap";
 import { DEFAULT_WORKING_HOURS, DayKey } from "@/contexts/AuthContext";
 import { SERVICE_CATEGORIES, getCategoryById } from "@/constants/services-data";
-import { ZONES as ALL_ZONES, ZONE_COORDS as ZONE_COORDS_SHARED, zoneDistancePx } from "@/constants/zones";
+import { zoneDistancePx } from "@/constants/zones";
 
 interface ProviderCard {
   id: string;
@@ -35,8 +34,16 @@ const DAY_LABELS: Record<DayKey, string> = {
   vendredi: "Ven", samedi: "Sam", dimanche: "Dim",
 };
 
-const ZONE_COORDS = ZONE_COORDS_SHARED;
-const ZONES = ALL_ZONES.filter((z) => z !== "Toute la ville");
+const CI_CITIES = [
+  "Abengourou", "Abidjan", "Aboisso", "Adzopé", "Agboville", "Anyama",
+  "Bingerville", "Bocanda", "Bondoukou", "Bongouanou", "Bouaflé", "Bouaké",
+  "Daloa", "Danané", "Daoukro", "Dimbokro", "Divo", "Duékoué",
+  "Ferkessédougou", "Gagnoa", "Grand-Bassam", "Guiglo", "Issia",
+  "Korhogo", "Lakota", "Logoualé", "Man", "Méagui", "Odienné",
+  "San-Pédro", "Sassandra", "Séguéla", "Sinfra", "Soubré",
+  "Tabou", "Tanda", "Tiassalé", "Touba", "Vavoua",
+  "Yamoussoukro", "Zuénoula",
+];
 
 const MONTHS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const DAYS_FR = ["L", "M", "M", "J", "V", "S", "D"];
@@ -76,12 +83,13 @@ const ABIDJAN_CENTER = { lat: 5.3500, lng: -4.0000 };
 
 async function fetchGoogleSuggestions(
   text: string,
-  key: string
+  key: string,
+  city = "Abidjan"
 ): Promise<PlaceSuggestion[]> {
   const params = new URLSearchParams({
-    query: `${text} Abidjan Côte d'Ivoire`,
+    query: `${text} ${city} Côte d'Ivoire`,
     location: `${ABIDJAN_CENTER.lat},${ABIDJAN_CENTER.lng}`,
-    radius: "25000",
+    radius: "50000",
     key,
     language: "fr",
     region: "ci",
@@ -119,6 +127,8 @@ export default function NewOrder() {
   const [address, setAddress] = useState("");
   const [addressSuggestions, setAddressSuggestions] = useState<Array<{ main: string; secondary: string }>>([]);
   const [selectedZone, setSelectedZone] = useState("");
+  const [showCityPicker, setShowCityPicker] = useState(false);
+  const [citySearch, setCitySearch] = useState("");
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
@@ -233,9 +243,11 @@ export default function NewOrder() {
       try {
         const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
 
+        const city = selectedZone || "Abidjan";
+
         if (key && Platform.OS !== "web") {
           try {
-            const googleResults = await fetchGoogleSuggestions(text, key);
+            const googleResults = await fetchGoogleSuggestions(text, key, city);
             if (googleResults.length > 0) {
               setAddressSuggestions(googleResults);
               setLoadingSuggestions(false);
@@ -244,7 +256,7 @@ export default function NewOrder() {
           } catch {}
         }
 
-        const q = `${text}, Abidjan, Côte d'Ivoire`;
+        const q = `${text}, ${city}, Côte d'Ivoire`;
         const res = await fetch(
           `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=12&countrycodes=ci&accept-language=fr`,
           { headers: { "User-Agent": "AlloService/1.0" } }
@@ -326,7 +338,7 @@ export default function NewOrder() {
     if (step === 2) {
       if (!description.trim()) { setStepError("Veuillez décrire votre besoin."); return; }
       if (!address.trim()) { setStepError("Veuillez indiquer votre adresse."); return; }
-      if (!selectedZone) { setStepError("Veuillez choisir une commune."); return; }
+      if (!selectedZone) { setStepError("Veuillez sélectionner une ville."); return; }
     }
     setStep(step + 1);
   };
@@ -390,8 +402,6 @@ export default function NewOrder() {
       </View>
     );
   }
-
-  const zoneCoord = ZONE_COORDS[selectedZone];
 
   return (
     <View style={styles.container}>
@@ -477,15 +487,31 @@ export default function NewOrder() {
             />
             <Text style={styles.fieldHint}>{description.length}/500 caractères</Text>
 
-            <Text style={styles.fieldLabel}>Adresse exacte *</Text>
+            <Text style={styles.fieldLabel}>Ville *</Text>
+            <TouchableOpacity
+              style={[styles.inputWrap, { justifyContent: "space-between" }]}
+              onPress={() => { setCitySearch(""); setShowCityPicker(true); }}
+              activeOpacity={0.7}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Ionicons name="business-outline" size={18} color={selectedZone ? Colors.primary : "#9CA3AF"} />
+                <Text style={[styles.input, { paddingVertical: 0, color: selectedZone ? "#1F2937" : "#9CA3AF" }]} numberOfLines={1}>
+                  {selectedZone || "Sélectionner une ville"}
+                </Text>
+              </View>
+              <Ionicons name="chevron-down" size={16} color="#9CA3AF" />
+            </TouchableOpacity>
+
+            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Adresse exacte *</Text>
             <View style={styles.inputWrap}>
               <Ionicons name="location-outline" size={18} color="#9CA3AF" />
               <TextInput
                 style={styles.input}
-                placeholder="Ex: Rue des Jardins, Riviera 3"
+                placeholder={selectedZone ? `Adresse à ${selectedZone}` : "Sélectionnez d'abord une ville"}
                 placeholderTextColor="#9CA3AF"
                 value={address}
                 onChangeText={handleAddressChange}
+                editable={!!selectedZone}
               />
               {address.length > 0 && (
                 <TouchableOpacity onPress={() => { setAddress(""); setAddressSuggestions([]); }}>
@@ -493,13 +519,13 @@ export default function NewOrder() {
                 </TouchableOpacity>
               )}
             </View>
-            {address.length >= 3 && (
+            {address.length >= 3 && !!selectedZone && (
               <View style={styles.suggestionBox}>
                 {loadingSuggestions ? (
                   <View style={styles.suggestionLoading}>
                     <ActivityIndicator size="small" color={Colors.primary} />
                     <Text style={styles.suggestionLoadingText}>
-                      Recherche à Abidjan...
+                      Recherche à {selectedZone}...
                     </Text>
                   </View>
                 ) : (
@@ -508,7 +534,7 @@ export default function NewOrder() {
                       <View style={styles.suggestionHeaderRow}>
                         <Ionicons name="search" size={12} color="#9CA3AF" />
                         <Text style={styles.suggestionHeader}>
-                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — Abidjan
+                          {addressSuggestions.length} résultat{addressSuggestions.length > 1 ? "s" : ""} — {selectedZone}
                         </Text>
                       </View>
                     )}
@@ -539,7 +565,7 @@ export default function NewOrder() {
                       ))}
                       <TouchableOpacity
                         style={[styles.suggestionItem, { borderBottomWidth: 0, backgroundColor: "#F9FAFB" }]}
-                        onPress={() => selectAddress({ main: address.trim(), secondary: selectedZone || "" })}
+                        onPress={() => selectAddress({ main: address.trim(), secondary: selectedZone })}
                         activeOpacity={0.7}
                       >
                         <View style={[styles.suggestionIconWrap, { backgroundColor: "#E5E7EB" }]}>
@@ -555,35 +581,6 @@ export default function NewOrder() {
                     </ScrollView>
                   </>
                 )}
-              </View>
-            )}
-
-            <Text style={styles.fieldLabel}>Zone / Commune *</Text>
-            <View style={styles.zonesGrid}>
-              {ZONES.map((z) => (
-                <TouchableOpacity
-                  key={z}
-                  style={[styles.zoneChip, selectedZone === z && styles.zoneChipActive]}
-                  onPress={() => setSelectedZone(z)}
-                >
-                  <Text style={[styles.zoneText, selectedZone === z && styles.zoneTextActive]}>{z}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {zoneCoord && (
-              <View style={styles.mapContainer}>
-                <NativeMap
-                  latitude={zoneCoord.latitude}
-                  longitude={zoneCoord.longitude}
-                  title={selectedZone}
-                  subtitle="Abidjan"
-                  height={160}
-                />
-                <View style={styles.mapLabel}>
-                  <Ionicons name="location" size={12} color={Colors.primary} />
-                  <Text style={styles.mapLabelText}>{selectedZone}, Abidjan</Text>
-                </View>
               </View>
             )}
 
@@ -804,7 +801,7 @@ export default function NewOrder() {
                 <Text style={styles.summaryVal}>{selectedCategoryLabel}</Text>
               </View>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryKey}>Zone</Text>
+                <Text style={styles.summaryKey}>Ville</Text>
                 <Text style={styles.summaryVal}>{selectedZone}</Text>
               </View>
               <View style={styles.summaryRow}>
@@ -877,6 +874,64 @@ export default function NewOrder() {
           </TouchableOpacity>
         )}
       </View>
+
+      <Modal visible={showCityPicker} transparent animationType="slide" onRequestClose={() => setShowCityPicker(false)}>
+        <TouchableOpacity style={styles.calOverlay} activeOpacity={1} onPress={() => setShowCityPicker(false)}>
+          <TouchableOpacity activeOpacity={1} style={[styles.calSheet, { maxHeight: "80%" }]}>
+            <View style={styles.calHeader}>
+              <Text style={styles.calMonthTitle}>Choisir une ville</Text>
+              <TouchableOpacity onPress={() => setShowCityPicker(false)} style={styles.calNavBtn}>
+                <Ionicons name="close" size={22} color={Colors.navy} />
+              </TouchableOpacity>
+            </View>
+            <View style={[styles.inputWrap, { margin: 12, marginTop: 4, marginBottom: 8 }]}>
+              <Ionicons name="search" size={16} color="#9CA3AF" />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Rechercher une ville..."
+                placeholderTextColor="#9CA3AF"
+                value={citySearch}
+                onChangeText={setCitySearch}
+                autoFocus
+              />
+              {citySearch.length > 0 && (
+                <TouchableOpacity onPress={() => setCitySearch("")}>
+                  <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+                </TouchableOpacity>
+              )}
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {CI_CITIES
+                .filter((c) => citySearch.length === 0 || c.toLowerCase().includes(citySearch.toLowerCase()))
+                .map((city) => (
+                  <TouchableOpacity
+                    key={city}
+                    style={[
+                      styles.suggestionItem,
+                      selectedZone === city && { backgroundColor: Colors.primary + "15" },
+                    ]}
+                    onPress={() => {
+                      setSelectedZone(city);
+                      setAddress("");
+                      setAddressSuggestions([]);
+                      setShowCityPicker(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name={selectedZone === city ? "checkmark-circle" : "location-outline"}
+                      size={18}
+                      color={selectedZone === city ? Colors.primary : "#9CA3AF"}
+                    />
+                    <Text style={[styles.suggestionMain, { marginLeft: 10, color: selectedZone === city ? Colors.primary : "#1F2937" }]}>
+                      {city}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
       <Modal visible={showCalendar} transparent animationType="slide" onRequestClose={() => setShowCalendar(false)}>
         <TouchableOpacity style={styles.calOverlay} activeOpacity={1} onPress={() => setShowCalendar(false)}>
