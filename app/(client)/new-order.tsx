@@ -198,24 +198,40 @@ export default function NewOrder() {
         const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
 
         if (key && Platform.OS !== "web") {
-          const inputWithZone = zone ? `${text} ${zone} Abidjan` : `${text} Abidjan`;
+          const query = zone ? `${text} ${zone} Abidjan Côte d'Ivoire` : `${text} Abidjan Côte d'Ivoire`;
           const params = new URLSearchParams({
-            input: inputWithZone,
+            query,
             location: `${center.lat},${center.lng}`,
-            radius: "30000",
+            radius: "20000",
             key,
             language: "fr",
-            components: "country:ci",
+            region: "ci",
           });
-          const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`);
-          const data = await res.json() as { status: string; predictions?: Array<{ description: string; structured_formatting: { main_text: string; secondary_text: string } }> };
-          if (data.status === "OK" && data.predictions && data.predictions.length > 0) {
-            setAddressSuggestions(
-              data.predictions.slice(0, 6).map((p) => ({
-                main: p.structured_formatting.main_text,
-                secondary: p.structured_formatting.secondary_text,
-              }))
-            );
+          const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
+          const data = await res.json() as {
+            status: string;
+            results?: Array<{
+              name: string;
+              formatted_address: string;
+              geometry: { location: { lat: number; lng: number } };
+            }>;
+          };
+          if (data.status === "OK" && data.results && data.results.length > 0) {
+            const seen = new Set<string>();
+            const suggestions: Array<{ main: string; secondary: string }> = [];
+            for (const r of data.results) {
+              const parts = r.formatted_address
+                .split(",")
+                .map((p) => p.trim())
+                .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI");
+              const main = r.name || parts[0] || "";
+              const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
+              if (!seen.has(main) && main) {
+                seen.add(main);
+                suggestions.push({ main, secondary });
+              }
+            }
+            setAddressSuggestions(suggestions.slice(0, 6));
             setLoadingSuggestions(false);
             return;
           }
@@ -501,7 +517,7 @@ export default function NewOrder() {
                             <Text style={styles.suggestionSub} numberOfLines={1}>{s.secondary}</Text>
                           )}
                         </View>
-                        <Ionicons name="arrow-up-back" size={14} color="#D1D5DB" />
+                        <Ionicons name="return-up-back-outline" size={14} color="#D1D5DB" />
                       </TouchableOpacity>
                     ))}
                   </>
