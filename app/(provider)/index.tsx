@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import { router } from "expo-router";
 import { useAuth, ProviderStatus } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 
@@ -52,7 +53,7 @@ export default function ProviderDashboard() {
             <Text style={styles.serviceBadge}>{providerProfile?.serviceCategory || "Prestataire"}</Text>
           </View>
           <View style={styles.headerRight}>
-            <Pressable onPress={logout} style={styles.logoutBtn}>
+            <Pressable onPress={async () => { await logout(); router.replace("/"); }} style={styles.logoutBtn}>
               <Ionicons name="log-out-outline" size={22} color="rgba(255,255,255,0.6)" />
             </Pressable>
           </View>

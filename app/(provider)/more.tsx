@@ -58,6 +58,7 @@ export default function MoreScreen() {
   const handleLogout = async () => {
     await logout();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    router.replace("/");
   };
 
   const statusConfig = {
