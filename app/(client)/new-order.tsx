@@ -198,18 +198,18 @@ export default function NewOrder() {
         const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
 
         if (key && Platform.OS !== "web") {
+          const inputWithZone = zone ? `${text} ${zone} Abidjan` : `${text} Abidjan`;
           const params = new URLSearchParams({
-            input: text,
+            input: inputWithZone,
             location: `${center.lat},${center.lng}`,
-            radius: "8000",
+            radius: "30000",
             key,
             language: "fr",
             components: "country:ci",
-            types: "geocode",
           });
           const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`);
           const data = await res.json() as { status: string; predictions?: Array<{ description: string; structured_formatting: { main_text: string; secondary_text: string } }> };
-          if (data.status === "OK" && data.predictions) {
+          if (data.status === "OK" && data.predictions && data.predictions.length > 0) {
             setAddressSuggestions(
               data.predictions.slice(0, 6).map((p) => ({
                 main: p.structured_formatting.main_text,
