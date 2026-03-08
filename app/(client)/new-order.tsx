@@ -9,7 +9,6 @@ import { useState, useRef, useEffect } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { saveOrder, ServiceOrder } from "@/lib/orders";
-import { getApiUrl } from "@/lib/query-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthWall } from "./index";
 import Colors from "@/constants/colors";
@@ -60,6 +59,69 @@ function buildCalendarDays(month: number, year: number) {
 }
 
 function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }
+
+const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
+  Cocody: { lat: 5.3500, lng: -3.9833 }, Plateau: { lat: 5.3167, lng: -4.0333 },
+  Yopougon: { lat: 5.3667, lng: -4.1000 }, Adjamé: { lat: 5.3667, lng: -4.0333 },
+  Abobo: { lat: 5.4333, lng: -4.0167 }, Marcory: { lat: 5.2833, lng: -4.0167 },
+  Treichville: { lat: 5.2833, lng: -4.0000 }, Koumassi: { lat: 5.2833, lng: -3.9667 },
+  "Port-Bouet": { lat: 5.2500, lng: -3.9167 }, Bingerville: { lat: 5.3667, lng: -3.8833 },
+};
+
+type PlaceSuggestion = { main: string; secondary: string };
+
+function parsePlaceResult(name: string, formattedAddress: string): PlaceSuggestion {
+  const parts = formattedAddress
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI" && p !== "Abidjan");
+  const main = name && name !== formattedAddress ? name : (parts[0] || "");
+  const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
+  return { main, secondary };
+}
+
+async function fetchGoogleSuggestions(
+  text: string,
+  zone: string,
+  center: { lat: number; lng: number },
+  key: string
+): Promise<PlaceSuggestion[]> {
+  const makeQuery = async (query: string) => {
+    const params = new URLSearchParams({
+      query,
+      location: `${center.lat},${center.lng}`,
+      radius: "15000",
+      key,
+      language: "fr",
+      region: "ci",
+    });
+    const res = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?${params}`);
+    const data = await res.json() as {
+      status: string;
+      results?: Array<{ name: string; formatted_address: string }>;
+    };
+    return data.status === "OK" ? (data.results ?? []) : [];
+  };
+
+  const broadQuery = `${text} Abidjan Côte d'Ivoire`;
+  const zoneQuery = zone ? `${text} ${zone} Abidjan` : broadQuery;
+
+  const [zoneResults, broadResults] = await Promise.all([
+    makeQuery(zoneQuery),
+    zoneQuery !== broadQuery ? makeQuery(broadQuery) : Promise.resolve([]),
+  ]);
+
+  const seen = new Set<string>();
+  const suggestions: PlaceSuggestion[] = [];
+  for (const r of [...zoneResults, ...broadResults]) {
+    if (!seen.has(r.formatted_address) && r.formatted_address) {
+      seen.add(r.formatted_address);
+      const s = parsePlaceResult(r.name, r.formatted_address);
+      if (s.main) suggestions.push(s);
+    }
+  }
+  return suggestions.slice(0, 12);
+}
 
 export default function NewOrder() {
   const { user } = useAuth();
@@ -181,50 +243,25 @@ export default function NewOrder() {
     }
   }, [step]);
 
-  const ZONE_CENTER: Record<string, { lat: number; lng: number }> = {
-    Cocody: { lat: 5.3500, lng: -3.9833 }, Plateau: { lat: 5.3167, lng: -4.0333 },
-    Yopougon: { lat: 5.3667, lng: -4.1000 }, Adjamé: { lat: 5.3667, lng: -4.0333 },
-    Abobo: { lat: 5.4333, lng: -4.0167 }, Marcory: { lat: 5.2833, lng: -4.0167 },
-    Treichville: { lat: 5.2833, lng: -4.0000 }, Koumassi: { lat: 5.2833, lng: -3.9667 },
-    "Port-Bouet": { lat: 5.2500, lng: -3.9167 }, Bingerville: { lat: 5.3667, lng: -3.8833 },
-  };
-
   const fetchAddressSuggestions = (text: string, zone: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (text.length < 2) { setAddressSuggestions([]); setLoadingSuggestions(false); return; }
     setLoadingSuggestions(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        try {
-          const apiBase = new URL("/api/places/search", getApiUrl());
-          apiBase.searchParams.set("input", text);
-          if (zone) apiBase.searchParams.set("zone", zone);
-          const res = await fetch(apiBase.toString());
-          const data = await res.json() as {
-            status: string;
-            results?: Array<{ name: string; formatted_address: string }>;
-            error?: string;
-          };
-          if (data.status === "OK" && data.results && data.results.length > 0) {
-            const seen = new Set<string>();
-            const suggestions: Array<{ main: string; secondary: string }> = [];
-            for (const r of data.results) {
-              const parts = r.formatted_address
-                .split(",")
-                .map((p) => p.trim())
-                .filter((p) => p && p !== "Côte d'Ivoire" && p !== "CI" && p !== "Abidjan");
-              const main = r.name && r.name !== r.formatted_address ? r.name : (parts[0] || "");
-              const secondary = parts.filter((p) => p !== main).slice(0, 3).join(", ");
-              if (!seen.has(r.formatted_address) && main) {
-                seen.add(r.formatted_address);
-                suggestions.push({ main, secondary });
-              }
+        const key = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY;
+        const center = (zone && ZONE_CENTER[zone]) || { lat: 5.3500, lng: -4.0000 };
+
+        if (key && Platform.OS !== "web") {
+          try {
+            const googleResults = await fetchGoogleSuggestions(text, zone, center, key);
+            if (googleResults.length > 0) {
+              setAddressSuggestions(googleResults);
+              setLoadingSuggestions(false);
+              return;
             }
-            setAddressSuggestions(suggestions.slice(0, 12));
-            setLoadingSuggestions(false);
-            return;
-          }
-        } catch {}
+          } catch {}
+        }
 
         const q = zone ? `${text}, ${zone}, Abidjan, Côte d'Ivoire` : `${text}, Abidjan, Côte d'Ivoire`;
         const res = await fetch(
