@@ -60,6 +60,62 @@
         "basePrice": "5 000",
         "isCustom": false,
         "customPending": false
+      },
+      {
+        "id": "n9",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage de matelas",
+        "basePrice": "8 000"
+      },
+      {
+        "id": "n8",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Désinfection de maison",
+        "basePrice": "15 000"
+      },
+      {
+        "id": "n7",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage de canapés",
+        "basePrice": "12 000"
+      },
+      {
+        "id": "n6",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage de tapis et moquettes",
+        "basePrice": "10 000"
+      },
+      {
+        "id": "n5",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Lavage de vitres",
+        "basePrice": "8 000"
+      },
+      {
+        "id": "n4",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage de bureaux",
+        "basePrice": "15 000"
+      },
+      {
+        "id": "n3",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage après chantier",
+        "basePrice": "30 000"
+      },
+      {
+        "id": "n2",
+        "categoryId": "nettoyage",
+        "categoryLabel": "Nettoyage",
+        "serviceName": "Nettoyage après déménagement",
+        "basePrice": "20 000"
       }
     ],
     "workingHours": {
